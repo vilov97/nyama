@@ -17,8 +17,8 @@ authenticator code.
 ## A full pass through the system
 
 1. **Customer** - `/shop`, add cuts, Checkout, choose Delivery, drop a pin, place the order.
-2. **Kitchen** - `/kitchen`: Accept order, Start cooking, Mark ready.
-3. **Manager** - `/manager`: on the dispatch board, assign the order to Demo Rider.
+2. **Kitchen** - `/kitchen`: move the order on from the Cook now tab until it is ready.
+3. **Manager** - `/manager`: select the order on the dispatch board and pick Demo Rider.
 4. **Rider** - `/ride`: Picked up, then Delivered.
 5. **Customer** - `/app`: the order shows as delivered.
 
@@ -27,7 +27,11 @@ it ready and then hands it over, and the order shows as collected.
 
 Both passes were run over real HTTP with these four accounts on 2026-11-29
 (every step 200/201; a forged `total_ksh` of 1 was priced at 2,500 and 2,300).
-The two test orders were deleted afterwards.
+The two test orders were deleted afterwards. The pages themselves were not
+clicked through in a browser during that run.
+
+Known gap: nothing in any portal marks an order as paid, so a delivered or
+collected order keeps showing as unpaid.
 
 ## Removing them
 
