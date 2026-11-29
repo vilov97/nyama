@@ -51,15 +51,15 @@ challenge tells the user to reload for a fresh one.
 `src/auth/mfaGate.test.ts` (7 tests) pins the rule, including "never let an aal1
 admin through" across several allow-lists.
 
-## Exemption switch (currently unused)
+## Exemption switch
 
 `staffMfaRequired()` in `src/auth/roles.ts` lets a **manager** whose account
 carries `app_metadata.mfa_exempt = true` in on a password alone. It exists for a
-shared test login nobody can hold an authenticator for.
+shared demo login nobody can hold an authenticator for.
 
-**No account carries the flag.** It was set on `rbac-manager@kwamaiko.test` for
-testing and then removed, so that account owes a second factor again like any
-other manager.
+**One account carries the flag: `demo-manager@kwamaiko.test`** (see
+`docs/demo-accounts.md`). `rbac-manager@kwamaiko.test` had it briefly and no
+longer does.
 
 - The flag lives in `auth.users.raw_app_meta_data`, which only the service role
   can write. A signed-in user cannot set it on themselves.
@@ -68,7 +68,7 @@ other manager.
 
 No real manager account should ever carry it. To check:
 `select email from auth.users where raw_app_meta_data ? 'mfa_exempt';`
-(expected: no rows).
+(expected: only the demo manager).
 
 ## Operational notes
 
