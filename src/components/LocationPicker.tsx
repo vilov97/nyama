@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { DEPOT, formatKm, haversineKm } from "../lib/dispatch";
 import { loadLeaflet, withAlpha } from "../lib/leaflet";
+import { TILES } from "../lib/tiles";
 
 export type PickedLocation = { lat: number; lng: number; address: string };
 
@@ -32,10 +33,7 @@ export default function LocationPicker({
     try {
       const L = await loadLeaflet();
       const map = L.map(node, { center: [DEPOT.lat, DEPOT.lng], zoom: 12, scrollWheelZoom: true });
-      L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
-        maxZoom: 19,
-        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
-      }).addTo(map);
+      L.tileLayer(TILES.url, TILES.options).addTo(map);
 
       L.circle([DEPOT.lat, DEPOT.lng], {
         radius: 400,

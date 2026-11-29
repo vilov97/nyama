@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import type * as LeafletNs from "leaflet";
+import { TILES } from "./tiles";
 
 /**
  * Loads Leaflet from a CDN at runtime instead of bundling it.
@@ -139,10 +140,7 @@ export function useLeafletMap(
           attributionControl: true,
           scrollWheelZoom: false, // page scroll stays usable on the dashboard
         });
-        L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
-          maxZoom: 19,
-          attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
-        }).addTo(map);
+        L.tileLayer(TILES.url, TILES.options).addTo(map);
         mapRef.current = map;
         onReady?.(L, map);
       })

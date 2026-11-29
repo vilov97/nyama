@@ -94,7 +94,25 @@ Leaflet is loaded from `unpkg.com` at runtime rather than bundled, because our
 CSP forbids inline `<style>`/`<script>`. `vercel.json` therefore allows
 `https://unpkg.com` in `script-src` and `style-src`, and `img-src` includes
 `blob:`. Pins are CSS-drawn `divIcon`s, so no marker images need whitelisting.
-Tiles come from `openstreetmap.org` (already covered by `img-src https:`).
+
+### Map tiles
+
+Both maps (the dispatch board and the checkout pin picker) take their background
+from `src/lib/tiles.ts`:
+
+- With `VITE_MAPTILER_KEY` set, tiles come from MapTiler (`api.maptiler.com`,
+  `streets-v2`, 512px raster). This is what production uses.
+- Without it, they fall back to OpenStreetMap's public servers. Those are fine
+  for local development only: they carry no service guarantee and answer with
+  "Access blocked" tiles whenever the browser sends no `Referer` header.
+
+Both hosts are covered by `img-src https:`; no CSP change is needed.
+
+The key is a browser key, visible in the built page, so it is not a secret. It
+lives in the Vercel project env (all three environments) and in the gitignored
+`.env`, not in the repo. Lock it to the site's origins under **Allowed HTTP
+Origins** in the MapTiler dashboard so nobody else can spend its quota. The
+free plan is metered per tile request.
 
 If you later self-host Leaflet under `/vendor/leaflet/`, drop `unpkg.com` from
 the CSP — that is the tighter configuration and worth doing before production.
