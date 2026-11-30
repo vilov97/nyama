@@ -33,9 +33,15 @@ const MAPTILER_ATTRIBUTION =
 /** MapTiler keys are short alphanumeric tokens; anything else is a misconfiguration. */
 const KEY_SHAPE = /^[A-Za-z0-9]{8,64}$/;
 
-export function tileSource(key: string | null | undefined): TileSource {
+/** The key if it looks like one, otherwise null. */
+export function maptilerKey(key: string | null | undefined): string | null {
   const trimmed = (key ?? "").trim();
-  if (KEY_SHAPE.test(trimmed)) {
+  return KEY_SHAPE.test(trimmed) ? trimmed : null;
+}
+
+export function tileSource(key: string | null | undefined): TileSource {
+  const trimmed = maptilerKey(key);
+  if (trimmed) {
     return {
       provider: "maptiler",
       // 512px tiles: a quarter of the requests of 256px tiles for the same view,

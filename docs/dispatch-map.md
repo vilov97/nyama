@@ -184,6 +184,43 @@ policy, and `npm run dev` sends no policy at all. After changing anything drawn
 on a map, look at the deployed site, or serve `dist` with the header from
 `vercel.json`.
 
+### Address suggestions
+
+The address box in *Edit order* (`src/components/AddressSuggest.tsx`) suggests
+places and moves the pin to the one picked.
+
+- **Delivered here before**: this customer's earlier orders that have both an
+  address and a pin (`usedPlaces` in `src/lib/geocode.ts`), one entry per
+  address with its latest pin. These are pins somebody already confirmed, so
+  they come first. Read with the manager's own access to `orders`.
+- **On the map**: MapTiler's geocoding API (`api.maptiler.com/geocoding/…`),
+  with the same browser key as the tiles, limited to Kenya, nearest the
+  butchery first, five answers. It knows streets, estates and landmarks, not
+  house numbers, and the screen says so: the manager checks the pin on the map,
+  which opens zoomed in on it, and taps the exact spot.
+
+Each suggestion shows its area and how far it is from the butchery, so two
+streets of one name can be told apart. Picking writes the name and area into
+the address, sets the pin and offers *Undo*. Nothing is saved until *Save
+changes*.
+
+When it asks: on clicking into the box (for the address the customer wrote)
+and about a third of a second after typing stops, for three letters or more.
+Opening an order asks nothing, and the same text is not asked twice. Every
+question is one request against the MapTiler plan's monthly allowance, the
+same allowance the map tiles use.
+
+What is sent to MapTiler is the text in the address box, nothing else about
+the order or the customer.
+
+`connect-src` in `vercel.json` must include `https://api.maptiler.com`, or the
+browser blocks the search and the box says "Address search is not answering."
+Without `VITE_MAPTILER_KEY` the box still offers the earlier places and does
+no map search.
+
+The search is used in *Edit order* only. Checkout and *Staff order* still take
+a typed address and a tapped pin.
+
 ### Map tiles
 
 Both maps (the dispatch board and the checkout pin picker) take their background

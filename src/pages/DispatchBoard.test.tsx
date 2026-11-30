@@ -108,6 +108,7 @@ function makeClient() {
       const matching = () => (tables[table] ?? []).filter((r) => filters.every((f) => f(r)));
       q.select = () => q;
       q.order = () => q;
+      q.limit = () => q;
       q.eq = (col: string, val: unknown) => {
         filters.push((r) => r[col] === val);
         return q;
@@ -161,6 +162,34 @@ vi.mock("../lib/supabase", () => ({
 }));
 
 /**
+ * Stand-in for the map's address search: the test says what it finds. Reading
+ * its answer (names, areas, positions) is covered in src/lib/geocode.test.ts.
+ */
+type FoundPlace = { id: string; title: string; detail: string; lat: number; lng: number; source: "map" | "used" };
+let findPlaces: (query: string) => Promise<FoundPlace[]> = async () => [];
+let placeSearches: string[] = [];
+vi.mock("../lib/geocode", async (importOriginal) => {
+  const real = await importOriginal<typeof import("../lib/geocode")>();
+  return {
+    ...real,
+    GEOCODING_ON: true,
+    searchPlaces: (query: string) => {
+      placeSearches.push(query);
+      return findPlaces(query);
+    },
+  };
+});
+
+const NOWROJEE: FoundPlace = {
+  id: "address.14312679", title: "Pheroze Nowrojee Road", detail: "Kilimani, Westlands, Nairobi",
+  lat: -1.2897466037336243, lng: 36.78305368870497, source: "map",
+};
+const PHEROZE_NJIRU: FoundPlace = {
+  id: "place.3345913", title: "Pheroze", detail: "Mowlem, Njiru, Nairobi",
+  lat: -1.2623660302808166, lng: 36.90540298819542, source: "map",
+};
+
+/**
  * Stand-in for Leaflet, so a pin can be tapped. It only remembers the markers
  * that are on the map and their click handlers.
  */
@@ -168,6 +197,8 @@ type FakeMarker = { title: string; click: () => void };
 let pins: FakeMarker[] = [];
 /** Tap handlers of the maps on screen, newest last: the edit dialog's pin map is opened after the board's. */
 let mapTaps: Array<(e: { latlng: { lat: number; lng: number } }) => void> = [];
+/** Every time a map was told to centre somewhere: where, and how close in. */
+let mapViews: Array<{ at: [number, number]; zoom: number }> = [];
 
 const fakeLeaflet = () => {
   const chain = () => {
@@ -179,7 +210,10 @@ const fakeLeaflet = () => {
   return {
     map: () => ({
       panTo: () => undefined,
-      setView: () => undefined,
+      setView: (at: [number, number], zoom: number) => {
+        mapViews.push({ at, zoom });
+      },
+      getZoom: () => 12,
       remove: () => undefined,
       invalidateSize: () => undefined,
       getBounds: () => ({ contains: () => true }),
@@ -292,7 +326,10 @@ beforeEach(() => {
   failNextRpc = null;
   rpcCalls = [];
   mapTaps = [];
+  mapViews = [];
   pins = [];
+  findPlaces = async () => [];
+  placeSearches = [];
   (window as unknown as { L: unknown }).L = fakeLeaflet();
 });
 
@@ -823,6 +860,209 @@ describe("DispatchBoard: editing an order", () => {
     await tapPin("Wanjiru");
     fireEvent.click(within(screen.getByRole("dialog", { name: "Assign Wanjiru" })).getByRole("button", { name: "Edit order" }));
     expect(await within(screen.getByRole("dialog", { name: "Edit order for Wanjiru" })).findByLabelText("Receiver")).toBeTruthy();
+  });
+});
+
+describe("DispatchBoard: suggesting an address while editing", () => {
+  const addressBox = (dialog: HTMLElement) => within(dialog).getByLabelText("Address") as HTMLInputElement;
+  /** What a manager does: click into the box, then type. */
+  const typeAddress = (dialog: HTMLElement, text: string) => {
+    fireEvent.focus(addressBox(dialog));
+    fireEvent.change(addressBox(dialog), { target: { value: text } });
+  };
+  /** The suggestion list only: the dialog's drop-downs have options of their own. */
+  const suggestions = (dialog: HTMLElement) => {
+    const list = within(dialog).queryByRole("listbox", { name: "Suggested addresses" });
+    return list ? within(list).queryAllByRole("option").map((o) => o.textContent) : [];
+  };
+
+  it("suggests places for what is typed, nearest details and distance shown", async () => {
+    findPlaces = async () => [NOWROJEE, PHEROZE_NJIRU];
+    await renderBoard();
+    const dialog = await openEdit("Wanjiru");
+    typeAddress(dialog, "Pheroze");
+
+    await within(dialog).findByRole("option", { name: /Pheroze Nowrojee Road/ });
+    expect(placeSearches).toEqual(["Pheroze"]);
+    expect(suggestions(dialog)).toEqual([
+      "Pheroze Nowrojee RoadKilimani, Westlands, Nairobi · 4.3 km from the butchery",
+      "PherozeMowlem, Njiru, Nairobi · 9.9 km from the butchery",
+    ]);
+  });
+
+  it("writes the picked address in, moves the pin there and opens the map close in", async () => {
+    findPlaces = async () => [NOWROJEE, PHEROZE_NJIRU];
+    await renderBoard();
+    const dialog = await openEdit("Wanjiru");
+    typeAddress(dialog, "Pheroze");
+    fireEvent.click(await within(dialog).findByRole("option", { name: /Pheroze Nowrojee Road/ }));
+
+    expect(addressBox(dialog).value).toBe("Pheroze Nowrojee Road, Kilimani");
+    expect(within(dialog).queryByRole("listbox")).toBeNull();
+    expect(within(dialog).getByRole("status").textContent).toContain(
+      "Pin moved to Pheroze Nowrojee Road, 4.3 km from the butchery. The map knows the street or landmark, not the house: check the pin below and tap the exact spot."
+    );
+    // The map opens by itself, centred on the new pin and close enough to check it.
+    await waitFor(() =>
+      expect(mapViews[mapViews.length - 1]).toEqual({ at: [NOWROJEE.lat, NOWROJEE.lng], zoom: 16 })
+    );
+    // Picking does not search again for the text it wrote.
+    expect(placeSearches).toEqual(["Pheroze"]);
+
+    fireEvent.click(saveBtn(dialog));
+    await waitFor(() => expect(calls("order_edit")).toHaveLength(1));
+    expect(calls("order_edit")[0]?.args).toEqual({
+      p_order: "o2",
+      p: { drop_address: "Pheroze Nowrojee Road, Kilimani", drop_lat: NOWROJEE.lat, drop_lng: NOWROJEE.lng },
+    });
+  });
+
+  it("lets the manager nudge the suggested pin: the tapped spot is what is saved", async () => {
+    findPlaces = async () => [NOWROJEE];
+    await renderBoard();
+    const dialog = await openEdit("Wanjiru");
+    typeAddress(dialog, "Pheroze");
+    fireEvent.click(await within(dialog).findByRole("option", { name: /Pheroze Nowrojee Road/ }));
+    await waitFor(() => expect(mapTaps.length).toBe(1));
+    const viewsBefore = mapViews.length;
+    await act(async () => {
+      mapTaps[0]!({ latlng: { lat: -1.2901, lng: 36.7836 } });
+    });
+    // A tap moves the pin, not the view: the map must not jump under the finger.
+    expect(mapViews.length).toBe(viewsBefore);
+
+    fireEvent.click(saveBtn(dialog));
+    await waitFor(() => expect(calls("order_edit")).toHaveLength(1));
+    expect(calls("order_edit")[0]?.args).toEqual({
+      p_order: "o2",
+      p: { drop_address: "Pheroze Nowrojee Road, Kilimani", drop_lat: -1.2901, drop_lng: 36.7836 },
+    });
+  });
+
+  it("undoes a pick: the address and the pin go back to what the order had", async () => {
+    findPlaces = async () => [NOWROJEE];
+    await renderBoard();
+    const dialog = await openEdit("Wanjiru");
+    typeAddress(dialog, "Pheroze");
+    fireEvent.click(await within(dialog).findByRole("option", { name: /Pheroze Nowrojee Road/ }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Undo" }));
+
+    expect(addressBox(dialog).value).toBe("Pheroze");
+    expect(within(dialog).queryByRole("status")).toBeNull();
+    // Only the typed word is left as a change: the pin is the order's own again.
+    fireEvent.click(saveBtn(dialog));
+    await waitFor(() => expect(calls("order_edit")).toHaveLength(1));
+    expect(calls("order_edit")[0]?.args).toEqual({ p_order: "o2", p: { drop_address: "Pheroze" } });
+  });
+
+  it("suggests places for the address the customer wrote as soon as the manager clicks into the box", async () => {
+    findPlaces = async () => [NOWROJEE];
+    await renderBoard();
+    const dialog = await openEdit("Wanjiru");
+    // Opening the order asks nothing: only orders whose address is being worked on are looked up.
+    expect(placeSearches).toEqual([]);
+
+    fireEvent.focus(addressBox(dialog));
+    await within(dialog).findByRole("option", { name: /Pheroze Nowrojee Road/ });
+    expect(placeSearches).toEqual(["Westlands Rd 2"]);
+
+    // Leaving the box and coming back shows the same answers without asking again.
+    fireEvent.blur(addressBox(dialog));
+    expect(within(dialog).queryByRole("listbox")).toBeNull();
+    fireEvent.focus(addressBox(dialog));
+    expect(suggestions(dialog)).toHaveLength(1);
+    await new Promise((r) => setTimeout(r, 450));
+    expect(placeSearches).toEqual(["Westlands Rd 2"]);
+  });
+
+  it("offers the places this customer was delivered to before, with the pin used then", async () => {
+    await renderBoard();
+    const dialog = await openEdit("Wanjiru");
+    typeAddress(dialog, "Kar");
+
+    const earlier = await within(dialog).findByRole("option", { name: /Karen Rd 1/ });
+    expect(earlier.textContent).toBe("Karen Rd 1Pin from an earlier order · 13.1 km from the butchery");
+    fireEvent.click(earlier);
+
+    expect(addressBox(dialog).value).toBe("Karen Rd 1");
+    expect(within(dialog).getByRole("status").textContent).toContain("It is the pin from an earlier order to this address.");
+    fireEvent.click(saveBtn(dialog));
+    await waitFor(() => expect(calls("order_edit")).toHaveLength(1));
+    expect(calls("order_edit")[0]?.args).toEqual({
+      p_order: "o2",
+      p: { drop_address: "Karen Rd 1", drop_lat: -1.3191, drop_lng: 36.7073 },
+    });
+  });
+
+  it("does not offer the order's own address back, or another customer's places", async () => {
+    tables.orders!.push(
+      order({ id: "o9", customer_id: "c2", receiver: "Kiprop", drop_address: "Karura Close 3",
+        due_from: "2026-11-30T07:00:00Z", due_by: "2026-11-30T08:30:00Z" })
+    );
+    await renderBoard();
+    const dialog = await openEdit("Wanjiru");
+    typeAddress(dialog, "");
+    await within(dialog).findByRole("option", { name: /Karen Rd 1/ });
+    expect(suggestions(dialog).join(" | ")).not.toContain("Westlands Rd 2");
+    expect(suggestions(dialog).join(" | ")).not.toContain("Karura Close 3");
+  });
+
+  it("says so when the map has nothing by that name", async () => {
+    await renderBoard();
+    const dialog = await openEdit("Wanjiru");
+    typeAddress(dialog, "Zzyzx");
+    expect(await within(dialog).findByText(/^Nothing on the map by that name\. Try the street, estate or a landmark nearby/)).toBeTruthy();
+    expect(placeSearches).toEqual(["Zzyzx"]);
+    expect(suggestions(dialog)).toEqual([]);
+  });
+
+  it("says so when the search cannot be reached, and the address can still be saved as typed", async () => {
+    findPlaces = async () => {
+      throw new Error("Address search answered 403.");
+    };
+    await renderBoard();
+    const dialog = await openEdit("Wanjiru");
+    typeAddress(dialog, "Gate B, Ngong Rd");
+    expect(
+      await within(dialog).findByText("Address search is not answering. Place the pin on the map by hand.")
+    ).toBeTruthy();
+
+    fireEvent.click(saveBtn(dialog));
+    await waitFor(() => expect(calls("order_edit")).toHaveLength(1));
+    expect(calls("order_edit")[0]?.args).toEqual({ p_order: "o2", p: { drop_address: "Gate B, Ngong Rd" } });
+  });
+
+  it("waits for a pause in typing: one search for the finished word, none for two letters", async () => {
+    findPlaces = async () => [NOWROJEE];
+    await renderBoard();
+    const dialog = await openEdit("Wanjiru");
+    typeAddress(dialog, "Ph");
+    typeAddress(dialog, "Phe");
+    typeAddress(dialog, "Pher");
+    typeAddress(dialog, "Pheroze");
+    await within(dialog).findByRole("option", { name: /Pheroze Nowrojee Road/ });
+    expect(placeSearches).toEqual(["Pheroze"]);
+  });
+
+  it("picks with the keyboard, and Escape closes the suggestions without closing the order", async () => {
+    findPlaces = async () => [NOWROJEE, PHEROZE_NJIRU];
+    await renderBoard();
+    const dialog = await openEdit("Wanjiru");
+    typeAddress(dialog, "Pheroze");
+    await within(dialog).findByRole("option", { name: /Pheroze Nowrojee Road/ });
+
+    fireEvent.keyDown(addressBox(dialog), { key: "Escape" });
+    expect(within(dialog).queryByRole("listbox")).toBeNull();
+    expect(screen.getByRole("dialog", { name: "Edit order for Wanjiru" })).toBeTruthy();
+
+    // Typing again brings the suggestions back.
+    typeAddress(dialog, "Pheroze ");
+    typeAddress(dialog, "Pheroze");
+    await within(dialog).findByRole("option", { name: /Pheroze Nowrojee Road/ });
+    fireEvent.keyDown(addressBox(dialog), { key: "ArrowDown" });
+    fireEvent.keyDown(addressBox(dialog), { key: "ArrowDown" });
+    fireEvent.keyDown(addressBox(dialog), { key: "Enter" });
+    expect(addressBox(dialog).value).toBe("Pheroze, Mowlem");
   });
 });
 

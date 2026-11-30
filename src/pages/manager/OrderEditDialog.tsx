@@ -3,6 +3,9 @@ import { getSupabase } from "../../lib/supabase";
 import { errorText } from "../../lib/errors";
 import { KSH, QtyStepper } from "../../components/CartDrawer";
 import PinMap from "../../components/PinMap";
+import AddressSuggest from "../../components/AddressSuggest";
+import { DEPOT, formatKm, haversineKm } from "../../lib/dispatch";
+import { usedPlaces, type Place } from "../../lib/geocode";
 import { dayLabel, shopDate, slotLabel, type CheckoutOptions, type Slot } from "../../lib/checkout";
 import {
   buildOrderEdit,
@@ -39,11 +42,14 @@ const warnCls = "border border-amber-200 bg-amber-50 px-3 py-2 text-[0.7rem] lea
  */
 export default function OrderEditDialog({
   order,
+  customerId,
   name,
   onClose,
   onSaved,
 }: {
   order: EditableOrder;
+  /** Whose order it is: their earlier delivery places are offered as addresses. */
+  customerId?: string | null;
   name: string;
   onClose: () => void;
   onSaved: (result: OrderEditResult) => void;
@@ -55,6 +61,12 @@ export default function OrderEditDialog({
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [showPin, setShowPin] = useState(false);
+  const [used, setUsed] = useState<Place[]>([]);
+  /** The address picked from the suggestions, and what the form held before it. */
+  const [placed, setPlaced] = useState<{
+    place: Place;
+    before: { address: string; pin: OrderEditForm["pin"]; showPin: boolean };
+  } | null>(null);
 
   const pickedUp = order.delivery_status === "picked_up";
   const cookingStarted = order.cook_status !== "pending";
@@ -97,6 +109,42 @@ export default function OrderEditDialog({
   useEffect(() => {
     void load();
   }, [load]);
+
+  // Where this customer was delivered to before. Only a help for the address
+  // box: if it cannot be read, the box simply has fewer suggestions.
+  useEffect(() => {
+    if (!customerId) return;
+    let gone = false;
+    void getSupabase()
+      .from("orders")
+      .select("id, drop_address, drop_lat, drop_lng, created_at")
+      .eq("customer_id", customerId)
+      .order("created_at", { ascending: false })
+      .limit(30)
+      .then(({ data, error: readErr }) => {
+        if (gone || readErr || !data) return;
+        setUsed(usedPlaces(data as Parameters<typeof usedPlaces>[0], order.id));
+      });
+    return () => {
+      gone = true;
+    };
+  }, [customerId, order.id]);
+
+  /** A suggested address was picked: write it in and move the pin there, with the map open to check it. */
+  const pickPlace = (place: Place, text: string) => {
+    if (!form) return;
+    setError(null);
+    setPlaced({ place, before: { address: form.address, pin: form.pin, showPin } });
+    setForm({ ...form, address: text.slice(0, 200), pin: { lat: place.lat, lng: place.lng } });
+    setShowPin(true);
+  };
+
+  const undoPlace = () => {
+    if (!form || !placed) return;
+    setForm({ ...form, address: placed.before.address, pin: placed.before.pin });
+    setShowPin(placed.before.showPin);
+    setPlaced(null);
+  };
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -267,14 +315,31 @@ export default function OrderEditDialog({
                   <label htmlFor="oe-address" className={fieldLabelCls}>
                     Address
                   </label>
-                  <input
+                  <AddressSuggest
                     id="oe-address"
                     value={form.address}
                     maxLength={200}
-                    onChange={(e) => set("address", e.target.value)}
+                    onChange={(text) => set("address", text)}
+                    onPick={pickPlace}
+                    used={used}
                     placeholder="Street, building or house"
                     className={fieldCls}
                   />
+                  {placed && (
+                    <p role="status" className="mt-1.5 border border-green-200 bg-green-50 px-2.5 py-2 text-[0.7rem] leading-relaxed text-green-900">
+                      Pin moved to {placed.place.title}, {formatKm(haversineKm(DEPOT, placed.place))} from the butchery.{" "}
+                      {placed.place.source === "used"
+                        ? "It is the pin from an earlier order to this address."
+                        : "The map knows the street or landmark, not the house: check the pin below and tap the exact spot."}{" "}
+                      <button
+                        type="button"
+                        onClick={undoPlace}
+                        className="cursor-pointer font-bold underline underline-offset-2 hover:text-green-950"
+                      >
+                        Undo
+                      </button>
+                    </p>
+                  )}
                 </div>
                 <div className="sm:col-span-2">
                   <label htmlFor="oe-drop-note" className={fieldLabelCls}>
@@ -297,6 +362,7 @@ export default function OrderEditDialog({
                       invalid={false}
                       label="Tap the map where the rider should deliver"
                       canLocate={false}
+                      follow
                     />
                   ) : (
                     <div className="flex flex-wrap items-center gap-3">

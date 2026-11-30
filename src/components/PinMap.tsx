@@ -5,6 +5,9 @@ import { DEPOT } from "../lib/dispatch";
 
 export type Pin = { lat: number; lng: number };
 
+/** Close enough to tell one gate from the next. */
+const FOLLOW_ZOOM = 16;
+
 const labelCls = "mb-1 block text-[0.6rem] font-bold uppercase tracking-[0.15em] text-neutral-500";
 
 /**
@@ -17,6 +20,7 @@ export default function PinMap({
   invalid,
   label = "Drop a pin where we should deliver",
   canLocate = true,
+  follow = false,
 }: {
   pin: Pin | null;
   onChange: (p: Pin) => void;
@@ -24,11 +28,18 @@ export default function PinMap({
   label?: string;
   /** Off when someone else places the pin (a manager editing an order): their own position is not the customer's. */
   canLocate?: boolean;
+  /**
+   * Zoom in on a pin that was set from outside the map (an address picked from
+   * a list), so it can be checked and nudged. A tap on the map never moves the view.
+   */
+  follow?: boolean;
 }) {
   const LRef = useRef<typeof LeafletNs | null>(null);
   const markerRef = useRef<LeafletNs.Marker | null>(null);
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
+  /** The last position tapped on this map. */
+  const tappedRef = useRef<Pin | null>(null);
   const [ready, setReady] = useState(false);
   const [locating, setLocating] = useState(false);
   const [note, setNote] = useState<string | null>(null);
@@ -40,6 +51,7 @@ export default function PinMap({
       .addTo(map);
     map.on("click", (e: LeafletNs.LeafletMouseEvent) => {
       setNote(null);
+      tappedRef.current = { lat: e.latlng.lat, lng: e.latlng.lng };
       onChangeRef.current({ lat: e.latlng.lat, lng: e.latlng.lng });
     });
     setReady(true);
@@ -56,8 +68,11 @@ export default function PinMap({
       icon: pinIcon(L, "#171717", "•", true),
       title: "Deliver here",
     }).addTo(map);
-    if (!map.getBounds().contains([pin.lat, pin.lng])) map.setView([pin.lat, pin.lng], 15);
-  }, [pin, ready, mapRef]);
+    const tapped = tappedRef.current;
+    const fromTap = tapped !== null && tapped.lat === pin.lat && tapped.lng === pin.lng;
+    if (follow && !fromTap) map.setView([pin.lat, pin.lng], Math.max(map.getZoom(), FOLLOW_ZOOM));
+    else if (!map.getBounds().contains([pin.lat, pin.lng])) map.setView([pin.lat, pin.lng], 15);
+  }, [pin, ready, mapRef, follow]);
 
   const locate = () => {
     if (!("geolocation" in navigator)) {

@@ -1055,6 +1055,7 @@ export default function DispatchBoard() {
         <OrderEditDialog
           key={editing.id}
           order={editing}
+          customerId={editing.customer_id}
           name={customerName(editing)}
           onClose={() => setEditingId(null)}
           onSaved={(result) => void onEdited(customerName(editing), result)}
