@@ -418,7 +418,7 @@ begin
   select s.qty into v_before from public.stock_levels s where s.menu_item_id = p_item for update;
 
   if p_kind = 'waste' and v_qty > v_before then
-    raise exception 'Only % on hand. Enter a count instead.', v_before using errcode = '22023';
+    raise exception 'Only % in hand. Do a stock take instead.', v_before using errcode = '22023';
   end if;
   v_after := case p_kind
                when 'received' then v_before + v_qty
@@ -447,7 +447,7 @@ declare
   v_low   numeric := round(p_low, 2);
 begin
   if v_low is null or v_low < 0 or v_low > 100000 then
-    raise exception 'Enter a level of zero or more.' using errcode = '22023';
+    raise exception 'Enter a reorder level of zero or more.' using errcode = '22023';
   end if;
   if not exists (select 1 from public.menu_items m where m.id = p_item) then
     raise exception 'Item not found.' using errcode = 'P0002';

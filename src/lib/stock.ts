@@ -74,7 +74,7 @@ export function stockValue(
     if (level.qty > 0) value += level.qty * item.price_ksh;
   }
   const total = items.length;
-  if (counted === 0) return { value: null, counted, total, caption: "Pending stock count" };
+  if (counted === 0) return { value: null, counted, total, caption: "Pending stock take" };
   return {
     value,
     counted,
@@ -94,8 +94,8 @@ export type StockFilter = "all" | "untracked" | "low" | "out" | "off";
 
 export const STOCK_FILTERS: ReadonlyArray<{ id: StockFilter; label: string }> = [
   { id: "all", label: "All" },
-  { id: "untracked", label: "Not counted" },
-  { id: "low", label: "Running low" },
+  { id: "untracked", label: "No stock take" },
+  { id: "low", label: "Below reorder level" },
   { id: "out", label: "Out of stock" },
   { id: "off", label: "Off menu" },
 ];
@@ -148,12 +148,12 @@ export function lastTouched(info: StockInfo | undefined, today: string): string 
   const latest =
     count && received
       ? new Date(count.at) >= new Date(received.at)
-        ? { verb: "Counted", stamp: count }
-        : { verb: "Received", stamp: received }
+        ? { verb: "Stock take", stamp: count }
+        : { verb: "Stock in", stamp: received }
       : count
-        ? { verb: "Counted", stamp: count }
+        ? { verb: "Stock take", stamp: count }
         : received
-          ? { verb: "Received", stamp: received }
+          ? { verb: "Stock in", stamp: received }
           : null;
   if (!latest) return null;
   return `${latest.verb} ${whenText(latest.stamp.at, today).replace(/^Today/, "today")}${

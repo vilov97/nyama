@@ -38,7 +38,7 @@ describe("stock value", () => {
     const v = stockValue(items, {});
     expect(v.value).toBeNull();
     expect(stockValueText(v)).toBe("—");
-    expect(v.caption).toBe("Pending stock count");
+    expect(v.caption).toBe("Pending stock take");
   });
 
   it("stays pending when the only rows are warning levels", () => {
@@ -124,7 +124,7 @@ describe("who touched an item last", () => {
     // 09:15 UTC is 12:15 in Nairobi.
     const text = lastTouched(
       info({ last_count: { at: "2026-11-30T09:15:00Z", by: "Achieng", role: "kitchen", qty: 20 } }), today);
-    expect(text).toBe("Counted today 12:15 · Achieng");
+    expect(text).toBe("Stock take today 12:15 · Achieng");
   });
 
   it("shows the newer of a count and a delivery", () => {
@@ -135,14 +135,14 @@ describe("who touched an item last", () => {
       }),
       today
     );
-    expect(text).toBe("Received today 08:00 · Kimani");
+    expect(text).toBe("Stock in today 08:00 · Kimani");
   });
 
   it("gives the date for an older entry, and copes with a deleted account", () => {
     expect(whenText("2026-11-28T06:40:00Z", today)).toBe("Sat 28 Nov 09:40");
     expect(
       lastTouched(info({ last_count: { at: "2026-11-28T06:40:00Z", by: null, role: null, qty: 2 } }), today)
-    ).toBe("Counted Sat 28 Nov 09:40");
+    ).toBe("Stock take Sat 28 Nov 09:40");
   });
 });
 

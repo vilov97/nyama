@@ -26,7 +26,7 @@ declare
   v_low   numeric := round(p_low, 2);
 begin
   if v_low is null or v_low < 0 or v_low > 100000 then
-    raise exception 'Enter a level of zero or more.' using errcode = '22023';
+    raise exception 'Enter a reorder level of zero or more.' using errcode = '22023';
   end if;
   if not exists (select 1 from public.menu_items m where m.id = p_item) then
     raise exception 'Item not found.' using errcode = 'P0002';
@@ -64,7 +64,7 @@ begin
   select s.qty into v_before from public.stock_levels s where s.menu_item_id = p_item for update;
 
   if p_kind = 'waste' and v_qty > v_before then
-    raise exception 'Only % on hand. Enter a count instead.', v_before using errcode = '22023';
+    raise exception 'Only % in hand. Do a stock take instead.', v_before using errcode = '22023';
   end if;
   v_after := case p_kind
                when 'received' then v_before + v_qty
@@ -174,10 +174,10 @@ declare
   n integer := 0;
 begin
   if jsonb_typeof(p_counts) is distinct from 'array' or jsonb_array_length(p_counts) = 0 then
-    raise exception 'Enter at least one count.' using errcode = '22023';
+    raise exception 'Enter at least one physical count.' using errcode = '22023';
   end if;
   if jsonb_array_length(p_counts) > 200 then
-    raise exception 'Too many items in one count.' using errcode = '22023';
+    raise exception 'Too many items in one stock take.' using errcode = '22023';
   end if;
   if exists (select 1 from jsonb_array_elements(p_counts) e
               where jsonb_typeof(e) is distinct from 'object'
@@ -215,7 +215,7 @@ declare
   v_name  text;
 begin
   if p_price is null or p_price < 1 or p_price > 1000000 then
-    raise exception 'Enter a price between KSh 1 and KSh 1,000,000.' using errcode = '22023';
+    raise exception 'Enter a selling price between KSh 1 and KSh 1,000,000.' using errcode = '22023';
   end if;
   select m.price_ksh, m.name into v_old, v_name from public.menu_items m where m.id = p_item for update;
   if not found then
@@ -288,3 +288,16 @@ create or replace view public.shift_board as
              and p.role = 'rider'::public.app_role) as riders_rostered
     from public.shifts s
    order by s.start_time;
+
+-- ---------------------------------------------------------------------------
+-- Migration: stock_wording_kenyan_terms
+--
+-- Wording only. The messages of stock_adjust, stock_count_many, stock_set_low
+-- and menu_set_price were changed in place to the words the Inventory tab uses
+-- (stock take, stock in hand, reorder level, selling price). The definitions
+-- above already carry the new text. Applied as:
+--
+--   execute replace(pg_get_functiondef(<function>), <old message>, <new message>);
+--
+-- for each of the five messages, failing if a message was not found.
+-- ---------------------------------------------------------------------------

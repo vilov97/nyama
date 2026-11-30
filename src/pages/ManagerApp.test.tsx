@@ -498,9 +498,14 @@ describe("inventory", () => {
   const openInventory = async (role = "manager") => {
     state.role = role;
     open("/manager?tab=inventory");
-    await screen.findByText(/^Stock on hand/);
+    await screen.findByText(/^Stock in hand/);
   };
   const more = (name: string) => fireEvent.click(screen.getByRole("button", { name: `More for ${name}` }));
+  /** The cells of the stock card line that holds this text: Date, Item, Details, In, Out, Balance, By, Note. */
+  const cardCells = (text: string) =>
+    Array.from((screen.getByText(text, { selector: "td" }).closest("tr") as HTMLElement).querySelectorAll("td")).map(
+      (td) => td.textContent
+    );
   const tile = (label: string) => screen.getByText(label, { selector: "p" }).parentElement as HTMLElement;
   const level = (id: string, qty: number, over: Row = {}): Row => ({
     menu_item_id: id, qty, low_at: 5, is_tracked: true, counted_at: null, updated_at: "2026-11-30T09:00:00Z", ...over,
@@ -508,17 +513,17 @@ describe("inventory", () => {
 
   it("starts every item as not counted, and says how many items there are", async () => {
     await openInventory();
-    expect(screen.getByText("Stock on hand (2)")).toBeTruthy();
-    expect(within(row("Beef Premium")).getByText("Not counted yet")).toBeTruthy();
-    expect(within(tile("Not counted yet")).getByText("2")).toBeTruthy();
-    expect(within(tile("Not counted yet")).getByText("of 2 items")).toBeTruthy();
+    expect(screen.getByText("Stock in hand (2)")).toBeTruthy();
+    expect(within(row("Beef Premium")).getByText("No stock take yet")).toBeTruthy();
+    expect(within(tile("No stock take yet")).getByText("2")).toBeTruthy();
+    expect(within(tile("No stock take yet")).getByText("of 2 items")).toBeTruthy();
   });
 
   it("shows the stock value as pending, not KSh 0, until something is counted", async () => {
     await openInventory();
     const value = tile("Stock value at selling price");
     expect(within(value).getByText("—")).toBeTruthy();
-    expect(within(value).getByText("Pending stock count")).toBeTruthy();
+    expect(within(value).getByText("Pending stock take")).toBeTruthy();
     expect(screen.queryByText("KSh 0")).toBeNull();
   });
 
@@ -534,28 +539,80 @@ describe("inventory", () => {
   it("keeps Count and Received on the row and the rest under More", async () => {
     await openInventory();
     const beef = row("Beef Premium");
-    expect(within(beef).getByRole("button", { name: "Count" })).toBeTruthy();
-    expect(within(beef).getByRole("button", { name: "Received" })).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Wasted or spoilt" })).toBeNull();
+    expect(within(beef).getByRole("button", { name: "Stock take" })).toBeTruthy();
+    expect(within(beef).getByRole("button", { name: "Stock in" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Wastage" })).toBeNull();
 
     more("Beef Premium");
-    expect(screen.getByRole("button", { name: "Wasted or spoilt" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Change the warning level for Beef Premium" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Change the price of Beef Premium" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Wastage" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Change the reorder level for Beef Premium" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Change the selling price of Beef Premium" })).toBeTruthy();
   });
 
   it("explains why Wasted is off when there is nothing on record to write off", async () => {
     await openInventory();
     more("Beef Premium");
-    expect((screen.getByRole("button", { name: "Wasted or spoilt" }) as HTMLButtonElement).disabled).toBe(true);
-    expect(screen.getByText(/no kg on record to write off\. Record a count or a delivery first/)).toBeTruthy();
+    expect((screen.getByRole("button", { name: "Wastage" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByText(/no kg on record to write off\. Record a stock take or stock in first/)).toBeTruthy();
+  });
+
+  it("lays the stock card out as a shop keeps it: in, out and balance", async () => {
+    state.levels = [level("m-beef", 10)];
+    state.moves = [
+      { id: 5, menu_item_id: "m-beef", delta: -2, qty_after: 10, reason: "waste", note: "Trimmings", created_at: "2026-11-30T09:30:00Z", order_id: null, by_name: "Wairimu", by_role: "manager" },
+      { id: 4, menu_item_id: "m-beef", delta: 1, qty_after: 12, reason: "returned", note: null, created_at: "2026-11-30T09:10:00Z", order_id: "def456ab-0000-0000-0000-000000000002", by_name: null, by_role: null },
+      { id: 3, menu_item_id: "m-beef", delta: 0, qty_after: 11, reason: "count", note: "Closing stock", created_at: "2026-11-29T15:00:00Z", order_id: null, by_name: "Achieng", by_role: "assistant_manager" },
+    ];
+    await openInventory();
+    expect(screen.getByText("Stock card: stock in and stock out (latest 30)")).toBeTruthy();
+    const table = screen.getByText("Trimmings", { selector: "td" }).closest("table") as HTMLElement;
+    expect(Array.from(table.querySelectorAll("th")).map((th) => th.textContent)).toEqual([
+      "Date", "Item", "Details", "In", "Out", "Balance", "By", "Note",
+    ]);
+    expect(cardCells("Trimmings").slice(2, 6)).toEqual(["Wastage", "", "2 kg", "10 kg"]);
+    expect(cardCells("Order #def456").slice(2, 6)).toEqual(["Sales return (order cancelled)", "1 kg", "", "12 kg"]);
+    // A stock take that agrees with the record moves nothing in or out.
+    expect(cardCells("Closing stock").slice(2, 6)).toEqual(["Stock take", "", "", "11 kg"]);
+  });
+
+  it("puts a shilling value beside the stock in hand, and none where there is nothing to value", async () => {
+    state.menu.push({ ...CHICKEN });
+    state.levels = [level("m-beef", 12), level("m-chicken", 0)];
+    await openInventory();
+    // 12 kg at KSh 720.
+    expect(within(row("Beef Premium")).getByText("Worth KSh 8,640")).toBeTruthy();
+    expect(within(row("Chicken")).queryByText(/^Worth/)).toBeNull();
+    expect(within(row("Goat Ribs")).queryByText(/^Worth/)).toBeNull();
+  });
+
+  it("uses the shop's words on the table: in hand, reorder level, stock take, stock in", async () => {
+    state.levels = [level("m-beef", 12)];
+    await openInventory();
+    const table = row("Beef Premium").closest("table") as HTMLElement;
+    expect(Array.from(table.querySelectorAll("th")).map((th) => th.textContent)).toEqual([
+      "Item", "In hand", "Reorder level", "On the menu", "Record",
+    ]);
+    fireEvent.click(screen.getByRole("button", { name: "Start stock take" }));
+    expect(screen.getByText("Stock take in progress")).toBeTruthy();
+    expect(Array.from(table.querySelectorAll("th")).map((th) => th.textContent)?.[4]).toBe("Physical count");
+  });
+
+  it("will not write off more wastage than is in hand, and says to do a stock take", async () => {
+    state.levels = [level("m-beef", 3)];
+    await openInventory();
+    more("Beef Premium");
+    fireEvent.click(screen.getByRole("button", { name: "Wastage" }));
+    fireEvent.change(screen.getByLabelText("Quantity (kg)"), { target: { value: "5" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("Only 3 kg in hand. Do a stock take instead.")).toBeTruthy();
+    expect(callsTo("stock_adjust")).toHaveLength(0);
   });
 
   it("writes waste off once there is stock, and leaves the item on the menu", async () => {
     state.levels = [level("m-beef", 12)];
     await openInventory();
     more("Beef Premium");
-    const wasted = screen.getByRole("button", { name: "Wasted or spoilt" }) as HTMLButtonElement;
+    const wasted = screen.getByRole("button", { name: "Wastage" }) as HTMLButtonElement;
     expect(wasted.disabled).toBe(false);
     fireEvent.click(wasted);
     fireEvent.change(screen.getByLabelText("Quantity (kg)"), { target: { value: "2" } });
@@ -569,7 +626,7 @@ describe("inventory", () => {
 
   it("records a delivery in and shows the new quantity, the movement and who recorded it", async () => {
     await openInventory();
-    fireEvent.click(within(row("Beef Premium")).getByRole("button", { name: "Received" }));
+    fireEvent.click(within(row("Beef Premium")).getByRole("button", { name: "Stock in" }));
     fireEvent.change(screen.getByLabelText("Quantity (kg)"), { target: { value: "25,5" } });
     fireEvent.change(screen.getByLabelText("Note (optional)"), { target: { value: "Kiambu supplier" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
@@ -583,23 +640,25 @@ describe("inventory", () => {
     expect(await within(beef).findByText("25.5 kg")).toBeTruthy();
     expect(within(beef).getByText("In stock")).toBeTruthy();
     // 09:00 UTC is 12:00 at the shop.
-    expect(within(beef).getByText("Received today 12:00 · Wairimu")).toBeTruthy();
-    expect(screen.getByText("+25.5 kg")).toBeTruthy();
-    expect(screen.getByText("Kiambu supplier")).toBeTruthy();
+    expect(within(beef).getByText("Stock in today 12:00 · Wairimu")).toBeTruthy();
+    // On the stock card it is an entry in the In column, with the balance after it.
+    expect(cardCells("Kiambu supplier")).toEqual([
+      "Today 12:00", "Beef Premium", "Stock in", "25.5 kg", "", "25.5 kg", "Wairimu (Manager)", "Kiambu supplier",
+    ]);
     expect(screen.getByText("Wairimu (Manager)")).toBeTruthy();
   });
 
   it("flags low and out-of-stock items that are still on sale", async () => {
     state.levels = [level("m-beef", 3), level("m-ribs", 0)];
     await openInventory();
-    expect(within(row("Beef Premium")).getByText("Low")).toBeTruthy();
-    expect(within(row("Goat Ribs")).getByText("Out")).toBeTruthy();
+    expect(within(row("Beef Premium")).getByText("Reorder")).toBeTruthy();
+    expect(within(row("Goat Ribs")).getByText("Out of stock")).toBeTruthy();
     expect(within(row("Goat Ribs")).getByText("Still on sale")).toBeTruthy();
   });
 
   it("refuses an empty or negative quantity without calling the database", async () => {
     await openInventory();
-    fireEvent.click(within(row("Beef Premium")).getByRole("button", { name: "Received" }));
+    fireEvent.click(within(row("Beef Premium")).getByRole("button", { name: "Stock in" }));
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(await screen.findByText("Enter a quantity above zero.")).toBeTruthy();
     fireEvent.change(screen.getByLabelText("Quantity (kg)"), { target: { value: "-4" } });
@@ -609,11 +668,11 @@ describe("inventory", () => {
 
   it("accepts a count of zero: the shelf can be empty", async () => {
     await openInventory();
-    fireEvent.click(within(row("Goat Ribs")).getByRole("button", { name: "Count" }));
+    fireEvent.click(within(row("Goat Ribs")).getByRole("button", { name: "Stock take" }));
     fireEvent.change(screen.getByLabelText("Quantity (kg)"), { target: { value: "0" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(callsTo("stock_adjust")[0]?.args).toMatchObject({ p_kind: "count", p_qty: 0 }));
-    expect(await within(row("Goat Ribs")).findByText("Out")).toBeTruthy();
+    expect(await within(row("Goat Ribs")).findByText("Out of stock")).toBeTruthy();
     expect(within(tile("Stock value at selling price")).getByText("KSh 0")).toBeTruthy();
   });
 
@@ -623,14 +682,14 @@ describe("inventory", () => {
     await openInventory();
     expect(within(row("Chicken")).getByText("4 pc")).toBeTruthy();
     expect(within(row("Chicken")).getByText("6 pc")).toBeTruthy();
-    expect(within(row("Chicken")).getByText("KSh 700 per pc")).toBeTruthy();
+    expect(within(row("Chicken")).getByText("Sells at KSh 700 per pc")).toBeTruthy();
     expect(within(row("Beef Premium")).getByText("12 kg")).toBeTruthy();
     expect(within(row("Beef Premium")).getByText("5 kg")).toBeTruthy();
 
-    fireEvent.click(within(row("Chicken")).getByRole("button", { name: "Received" }));
+    fireEvent.click(within(row("Chicken")).getByRole("button", { name: "Stock in" }));
     expect(screen.getByLabelText("Quantity (pc)")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-    fireEvent.click(within(row("Beef Premium")).getByRole("button", { name: "Received" }));
+    fireEvent.click(within(row("Beef Premium")).getByRole("button", { name: "Stock in" }));
     expect(screen.getByLabelText("Quantity (kg)")).toBeTruthy();
   });
 
@@ -645,28 +704,28 @@ describe("inventory", () => {
     it("counts every pill", async () => {
       await openInventory();
       expect(pill(/^All/).textContent).toBe("All 3");
-      expect(pill(/^Not counted/).textContent).toBe("Not counted 1");
-      expect(pill(/^Running low/).textContent).toBe("Running low 1");
+      expect(pill(/^No stock take/).textContent).toBe("No stock take 1");
+      expect(pill(/^Below reorder level/).textContent).toBe("Below reorder level 1");
       expect(pill(/^Out of stock/).textContent).toBe("Out of stock 1");
       expect(pill(/^Off menu/).textContent).toBe("Off menu 1");
     });
 
     it("jumps to the problem items and says how many of the total are shown", async () => {
       await openInventory();
-      fireEvent.click(pill(/^Running low/));
+      fireEvent.click(pill(/^Below reorder level/));
       expect(names()).toEqual(["Beef Premium"]);
-      expect(screen.getByText("Stock on hand (1 of 3)")).toBeTruthy();
-      expect(pill(/^Running low/).getAttribute("aria-pressed")).toBe("true");
+      expect(screen.getByText("Stock in hand (1 of 3)")).toBeTruthy();
+      expect(pill(/^Below reorder level/).getAttribute("aria-pressed")).toBe("true");
 
       fireEvent.click(pill(/^Out of stock/));
       expect(names()).toEqual(["Goat Ribs"]);
       fireEvent.click(pill(/^Off menu/));
       expect(names()).toEqual(["Chicken"]);
-      fireEvent.click(pill(/^Not counted/));
+      fireEvent.click(pill(/^No stock take/));
       expect(names()).toEqual(["Chicken"]);
       fireEvent.click(pill(/^All/));
       expect(names()).toEqual(["Beef Premium", "Goat Ribs", "Chicken"]);
-      expect(screen.getByText("Stock on hand (3)")).toBeTruthy();
+      expect(screen.getByText("Stock in hand (3)")).toBeTruthy();
     });
 
     it("searches by name, and offers the way back when nothing matches", async () => {
@@ -689,7 +748,7 @@ describe("inventory", () => {
         { id: 1, menu_item_id: "m-beef", delta: 25, qty_after: 25, reason: "received", note: null, created_at: "2026-11-28T06:40:00Z", order_id: null, by_name: "Wairimu", by_role: "manager" },
       ];
       await openInventory();
-      expect(within(row("Beef Premium")).getByText("Counted today 12:15 · Achieng")).toBeTruthy();
+      expect(within(row("Beef Premium")).getByText("Stock take today 12:15 · Achieng")).toBeTruthy();
 
       more("Beef Premium");
       expect(screen.getByText(/Today 12:15 · 20 kg · Achieng \(Assistant manager\)/)).toBeTruthy();
@@ -699,7 +758,7 @@ describe("inventory", () => {
     it("says never counted for an item with no history", async () => {
       await openInventory();
       more("Goat Ribs");
-      expect(screen.getByText(/never counted/)).toBeTruthy();
+      expect(screen.getByText(/none yet/)).toBeTruthy();
       expect(screen.getByText(/none recorded/)).toBeTruthy();
     });
 
@@ -709,8 +768,8 @@ describe("inventory", () => {
         { id: 3, menu_item_id: "m-beef", delta: -2, qty_after: 18, reason: "sold", note: null, created_at: "2026-11-30T09:20:00Z", order_id: "abc123ef-0000-0000-0000-000000000001", by_name: null, by_role: null },
       ];
       await openInventory();
-      expect(screen.getByText("Order #abc123")).toBeTruthy();
-      expect(screen.getByText("-2 kg")).toBeTruthy();
+      // A sale is stock out: the Out column, no minus sign.
+      expect(cardCells("Order #abc123").slice(2, 7)).toEqual(["Sale", "", "2 kg", "18 kg", "Order #abc123"]);
     });
   });
 
@@ -718,40 +777,40 @@ describe("inventory", () => {
     it("changes the warning level without turning an uncounted item into out of stock", async () => {
       await openInventory();
       more("Beef Premium");
-      fireEvent.click(screen.getByRole("button", { name: "Change the warning level for Beef Premium" }));
-      const box = screen.getByLabelText("Warn at or below (kg)") as HTMLInputElement;
+      fireEvent.click(screen.getByRole("button", { name: "Change the reorder level for Beef Premium" }));
+      const box = screen.getByLabelText("Reorder at or below (kg)") as HTMLInputElement;
       expect(box.value).toBe("5");
       fireEvent.change(box, { target: { value: "8" } });
       fireEvent.click(screen.getByRole("button", { name: "Save" }));
 
       await waitFor(() => expect(callsTo("stock_set_low")[0]?.args).toEqual({ p_item: "m-beef", p_low: 8 }));
       expect(await within(row("Beef Premium")).findByText("8 kg")).toBeTruthy();
-      expect(within(row("Beef Premium")).getByText("Not counted yet")).toBeTruthy();
+      expect(within(row("Beef Premium")).getByText("No stock take yet")).toBeTruthy();
       expect(within(tile("Out of stock")).getByText("0")).toBeTruthy();
     });
 
     it("lets a manager change a price and says open orders keep theirs", async () => {
       await openInventory();
       more("Beef Premium");
-      fireEvent.click(screen.getByRole("button", { name: "Change the price of Beef Premium" }));
-      const box = screen.getByLabelText("Price per kg (KSh)") as HTMLInputElement;
+      fireEvent.click(screen.getByRole("button", { name: "Change the selling price of Beef Premium" }));
+      const box = screen.getByLabelText("Selling price per kg (KSh)") as HTMLInputElement;
       expect(box.value).toBe("720");
       fireEvent.change(box, { target: { value: "750" } });
       fireEvent.click(screen.getByRole("button", { name: "Save" }));
 
       await waitFor(() => expect(callsTo("menu_set_price")[0]?.args).toEqual({ p_item: "m-beef", p_price: 750 }));
       expect((await screen.findByRole("status")).textContent).toMatch(
-        /Beef Premium is now KSh 750 per kg \(was KSh 720\)\. Orders already placed keep their price/
+        /Beef Premium now sells at KSh 750 per kg \(was KSh 720\)\. Orders already placed keep their price/
       );
-      expect(within(row("Beef Premium")).getByText("KSh 750 per kg")).toBeTruthy();
+      expect(within(row("Beef Premium")).getByText("Sells at KSh 750 per kg")).toBeTruthy();
     });
 
     it("refuses a price that is not a whole number of shillings", async () => {
       await openInventory();
       more("Beef Premium");
-      fireEvent.click(screen.getByRole("button", { name: "Change the price of Beef Premium" }));
+      fireEvent.click(screen.getByRole("button", { name: "Change the selling price of Beef Premium" }));
       for (const bad of ["0", "749.50", "", "abc"]) {
-        fireEvent.change(screen.getByLabelText("Price per kg (KSh)"), { target: { value: bad } });
+        fireEvent.change(screen.getByLabelText("Selling price per kg (KSh)"), { target: { value: bad } });
         fireEvent.click(screen.getByRole("button", { name: "Save" }));
         expect(screen.getByText("Enter a whole number of shillings, 1 or more.")).toBeTruthy();
       }
@@ -761,42 +820,42 @@ describe("inventory", () => {
     it("does not offer the price to an assistant manager", async () => {
       await openInventory("assistant_manager");
       more("Beef Premium");
-      expect(screen.getByRole("button", { name: "Change the warning level for Beef Premium" })).toBeTruthy();
-      expect(screen.queryByRole("button", { name: "Change the price of Beef Premium" })).toBeNull();
+      expect(screen.getByRole("button", { name: "Change the reorder level for Beef Premium" })).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "Change the selling price of Beef Premium" })).toBeNull();
     });
 
     it("shows the database's reason when a price change is refused", async () => {
       await openInventory();
       more("Beef Premium");
-      fireEvent.click(screen.getByRole("button", { name: "Change the price of Beef Premium" }));
-      fireEvent.change(screen.getByLabelText("Price per kg (KSh)"), { target: { value: "750" } });
+      fireEvent.click(screen.getByRole("button", { name: "Change the selling price of Beef Premium" }));
+      fireEvent.change(screen.getByLabelText("Selling price per kg (KSh)"), { target: { value: "750" } });
       state.refuse = "Confirm your authenticator code first.";
       fireEvent.click(screen.getByRole("button", { name: "Save" }));
       await screen.findByText("Confirm your authenticator code first.");
-      expect(within(row("Beef Premium")).getByText("KSh 720 per kg")).toBeTruthy();
+      expect(within(row("Beef Premium")).getByText("Sells at KSh 720 per kg")).toBeTruthy();
     });
   });
 
   describe("stock count for the whole shelf", () => {
-    const countBox = (name: string, unit = "kg") => screen.getByLabelText(`Count for ${name} (${unit})`) as HTMLInputElement;
-    const saveButton = () => screen.getByRole("button", { name: /^Save count/ });
+    const countBox = (name: string, unit = "kg") => screen.getByLabelText(`Physical count for ${name} (${unit})`) as HTMLInputElement;
+    const saveButton = () => screen.getByRole("button", { name: /^Save stock take/ });
 
     it("saves every number typed in one call and leaves blank rows alone", async () => {
       state.menu.push({ ...CHICKEN });
       state.levels = [level("m-beef", 12)];
       await openInventory();
-      fireEvent.click(screen.getByRole("button", { name: "Start stock count" }));
+      fireEvent.click(screen.getByRole("button", { name: "Start stock take" }));
 
       // The current number is a hint, not a value: nothing is counted until it is typed.
       expect(countBox("Beef Premium").value).toBe("");
       expect(countBox("Beef Premium").placeholder).toBe("12");
-      expect(saveButton().textContent).toBe("Save count (0 of 3)");
-      expect(screen.queryByRole("button", { name: "Received" })).toBeNull();
+      expect(saveButton().textContent).toBe("Save stock take (0 of 3)");
+      expect(screen.queryByRole("button", { name: "Stock in" })).toBeNull();
 
       fireEvent.change(countBox("Beef Premium"), { target: { value: "10,5" } });
       fireEvent.change(countBox("Chicken", "pc"), { target: { value: "0" } });
-      fireEvent.change(screen.getByLabelText("Note for this count (optional)"), { target: { value: "Afternoon check" } });
-      expect(saveButton().textContent).toBe("Save count (2 of 3)");
+      fireEvent.change(screen.getByLabelText("Note for this stock take (optional)"), { target: { value: "Afternoon check" } });
+      expect(saveButton().textContent).toBe("Save stock take (2 of 3)");
       fireEvent.click(saveButton());
 
       await waitFor(() => expect(callsTo("stock_count_many")).toHaveLength(1));
@@ -808,25 +867,25 @@ describe("inventory", () => {
         p_note: "Afternoon check",
       });
       expect((await screen.findByRole("status")).textContent).toBe(
-        "Stock count saved: 2 items counted, 1 left as it was."
+        "Stock take saved: 2 items counted, 1 left as it was."
       );
       expect(within(row("Beef Premium")).getByText("10.5 kg")).toBeTruthy();
-      expect(within(row("Chicken")).getByText("Out")).toBeTruthy();
-      expect(within(row("Goat Ribs")).getByText("Not counted yet")).toBeTruthy();
-      expect(screen.getByRole("button", { name: "Start stock count" })).toBeTruthy();
+      expect(within(row("Chicken")).getByText("Out of stock")).toBeTruthy();
+      expect(within(row("Goat Ribs")).getByText("No stock take yet")).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Start stock take" })).toBeTruthy();
     });
 
     it("asks for at least one count", async () => {
       await openInventory();
-      fireEvent.click(screen.getByRole("button", { name: "Start stock count" }));
+      fireEvent.click(screen.getByRole("button", { name: "Start stock take" }));
       fireEvent.click(saveButton());
-      expect(screen.getByText(/Enter at least one count/)).toBeTruthy();
+      expect(screen.getByText(/Enter at least one physical count/)).toBeTruthy();
       expect(callsTo("stock_count_many")).toHaveLength(0);
     });
 
     it("points at the row with a bad number and saves nothing", async () => {
       await openInventory();
-      fireEvent.click(screen.getByRole("button", { name: "Start stock count" }));
+      fireEvent.click(screen.getByRole("button", { name: "Start stock take" }));
       fireEvent.change(countBox("Beef Premium"), { target: { value: "12" } });
       fireEvent.change(countBox("Goat Ribs"), { target: { value: "-3" } });
       fireEvent.click(saveButton());
@@ -837,7 +896,7 @@ describe("inventory", () => {
 
     it("keeps what was typed while the list is searched, and saves it all", async () => {
       await openInventory();
-      fireEvent.click(screen.getByRole("button", { name: "Start stock count" }));
+      fireEvent.click(screen.getByRole("button", { name: "Start stock take" }));
       fireEvent.change(countBox("Beef Premium"), { target: { value: "7" } });
       fireEvent.change(screen.getByLabelText("Search items"), { target: { value: "goat" } });
       fireEvent.change(countBox("Goat Ribs"), { target: { value: "4" } });
@@ -849,16 +908,16 @@ describe("inventory", () => {
 
     it("changes nothing when the count is cancelled", async () => {
       await openInventory();
-      fireEvent.click(screen.getByRole("button", { name: "Start stock count" }));
+      fireEvent.click(screen.getByRole("button", { name: "Start stock take" }));
       fireEvent.change(countBox("Beef Premium"), { target: { value: "7" } });
-      fireEvent.click(screen.getByRole("button", { name: "Cancel count" }));
+      fireEvent.click(screen.getByRole("button", { name: "Cancel stock take" }));
       expect(callsTo("stock_count_many")).toHaveLength(0);
-      expect(within(row("Beef Premium")).getByText("Not counted yet")).toBeTruthy();
+      expect(within(row("Beef Premium")).getByText("No stock take yet")).toBeTruthy();
     });
 
     it("keeps the count on screen and says nothing was changed when the database refuses", async () => {
       await openInventory();
-      fireEvent.click(screen.getByRole("button", { name: "Start stock count" }));
+      fireEvent.click(screen.getByRole("button", { name: "Start stock take" }));
       fireEvent.change(countBox("Beef Premium"), { target: { value: "7" } });
       state.refuse = "This account is switched off.";
       fireEvent.click(saveButton());
@@ -874,7 +933,7 @@ describe("inventory", () => {
       await openInventory();
       expect(within(row("Beef Premium")).getByText("2 open orders need 3 kg")).toBeTruthy();
       more("Beef Premium");
-      expect(screen.getByText(/2 still to prepare, 3 kg in all\. Already taken off the number on hand/)).toBeTruthy();
+      expect(screen.getByText(/2 still to prepare, 3 kg in all\. Already taken off the stock in hand/)).toBeTruthy();
     });
 
     it("warns when a low item is still on sale with orders waiting", async () => {

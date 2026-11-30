@@ -42,33 +42,34 @@ type Move = {
 type Kind = "received" | "waste" | "count" | "low" | "price";
 
 const KIND_TITLE: Record<Kind, string> = {
-  received: "Stock received",
-  waste: "Wasted or spoilt",
-  count: "Stock count",
-  low: "Low-stock warning level",
+  received: "Stock in (goods received)",
+  waste: "Wastage",
+  count: "Stock take",
+  low: "Reorder level",
   price: "Selling price",
 };
 
 const KIND_HELP: Record<Kind, string> = {
-  received: "How much came in? It is added to what you have.",
-  waste: "How much was thrown away or trimmed off? It is taken off what you have. The item stays on the menu.",
-  count: "How much is physically there right now? This replaces the number on record.",
-  low: "Warn me when this item falls to this much or less.",
-  price: "New orders use this price. Orders already placed keep the price they were placed at.",
+  received: "How much did the supplier bring? It is added to the stock in hand.",
+  waste:
+    "How much was spoilt, trimmed off or thrown away? It is written off the stock in hand. The item stays on the menu.",
+  count: "How much is physically there right now? This becomes the new balance and replaces the figure on record.",
+  low: "The balance at which it is time to buy more. At this much or less the item shows as below reorder level.",
+  price: "What the customer pays. New orders use this price. Orders already placed keep the price they were placed at.",
 };
 
 const REASON_LABEL: Record<Move["reason"], string> = {
-  received: "Received",
-  sold: "Sold",
-  returned: "Order cancelled",
-  waste: "Wasted",
-  count: "Count",
+  received: "Stock in",
+  sold: "Sale",
+  returned: "Sales return (order cancelled)",
+  waste: "Wastage",
+  count: "Stock take",
 };
 
 const STATE_BADGE: Record<StockState, { text: string; cls: string }> = {
-  untracked: { text: "Not counted yet", cls: "bg-neutral-100 text-neutral-500" },
-  out: { text: "Out", cls: "bg-red-100 text-red-800" },
-  low: { text: "Low", cls: "bg-amber-100 text-amber-800" },
+  untracked: { text: "No stock take yet", cls: "bg-neutral-100 text-neutral-500" },
+  out: { text: "Out of stock", cls: "bg-red-100 text-red-800" },
+  low: { text: "Reorder", cls: "bg-amber-100 text-amber-800" },
   ok: { text: "In stock", cls: "bg-green-100 text-green-800" },
 };
 
@@ -126,17 +127,21 @@ function QtyInput({
 }
 
 /**
- * Inventory: what is on hand per menu item, in the unit it is sold in.
+ * Inventory: the stock in hand per menu item, in the unit it is sold in.
  *
- * An item starts being tracked with its first delivery or count. From then on
- * every order takes its quantity off automatically and a cancelled order puts
- * it back; the manager records deliveries in, waste, and a physical count.
+ * The words on this screen are the ones a Kenyan shop's stock card uses: stock
+ * take, stock in, wastage, reorder level, selling price, balance. Keep to them
+ * (and to stock.ts) when adding text here.
+ *
+ * An item starts being tracked with its first stock in or stock take. From then
+ * on every order takes its quantity off automatically and a cancelled order puts
+ * it back; the manager records stock in, wastage, and a physical count.
  * Running low never blocks a sale: the manager decides when to take an item
  * off the menu, with the switch on the same row.
  *
- * A row keeps the two everyday actions in view (Count, Received). The rest
- * (waste, warning level, price) and the item's history open under the row
- * with More. A full walk-through is done with "Start stock count", which
+ * A row keeps the two everyday actions in view (Stock take, Stock in). The rest
+ * (wastage, reorder level, selling price) and the item's history open under the
+ * row with More. A full walk-through is done with "Start stock take", which
  * saves every number typed in one go.
  */
 export default function InventoryPanel({ canSetPrice = false }: { canSetPrice?: boolean }) {
@@ -246,6 +251,12 @@ export default function InventoryPanel({ canSetPrice = false }: { canSetPrice?: 
       }
     }
 
+    const inHand = levels[item.id];
+    if (kind === "waste" && inHand?.is_tracked && (amount as number) > inHand.qty) {
+      setFormError(`Only ${qtyUnit(inHand.qty, item.unit)} in hand. Do a stock take instead.`);
+      return;
+    }
+
     const priceBefore = item.price_ksh;
     setBusy(item.id);
     setFormError(null);
@@ -266,7 +277,7 @@ export default function InventoryPanel({ canSetPrice = false }: { canSetPrice?: 
       setEdit(null);
       if (kind === "price" && amount !== priceBefore) {
         setNotice(
-          `${item.name} is now ${ksh(amount as number)} per ${item.unit} (was ${ksh(priceBefore)}). Orders already placed keep their price.`
+          `${item.name} now sells at ${ksh(amount as number)} per ${item.unit} (was ${ksh(priceBefore)}). Orders already placed keep their price.`
         );
       }
       await load();
@@ -323,7 +334,7 @@ export default function InventoryPanel({ canSetPrice = false }: { canSetPrice?: 
   const saveCount = async () => {
     setCountError(null);
     if (entered.length === 0) {
-      setCountError({ id: null, message: "Enter at least one count. Rows left blank are not changed." });
+      setCountError({ id: null, message: "Enter at least one physical count. Rows left blank are not changed." });
       return;
     }
     const payload: Array<{ menu_item_id: string; qty: number }> = [];
@@ -346,14 +357,14 @@ export default function InventoryPanel({ canSetPrice = false }: { canSetPrice?: 
       setCounting(false);
       setCounts({});
       setNotice(
-        `Stock count saved: ${payload.length} ${payload.length === 1 ? "item" : "items"} counted${
+        `Stock take saved: ${payload.length} ${payload.length === 1 ? "item" : "items"} counted${
           skipped > 0 ? `, ${skipped} left as ${skipped === 1 ? "it was" : "they were"}` : ""
         }.`
       );
       await load();
     } catch (err) {
       // All or nothing: the database saved none of them.
-      setCountError({ id: null, message: errorText(err, "Could not save the count. Nothing was changed.") });
+      setCountError({ id: null, message: errorText(err, "Could not save the stock take. Nothing was changed.") });
     } finally {
       setSavingCount(false);
     }
@@ -406,8 +417,8 @@ export default function InventoryPanel({ canSetPrice = false }: { canSetPrice?: 
       <div className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
         {[
           { label: "Out of stock", value: String(pills.out), warn: pills.out > 0, caption: null },
-          { label: "Running low", value: String(pills.low), warn: pills.low > 0, caption: null },
-          { label: "Not counted yet", value: String(pills.untracked), warn: false, caption: `of ${menu.length} items` },
+          { label: "Below reorder level", value: String(pills.low), warn: pills.low > 0, caption: null },
+          { label: "No stock take yet", value: String(pills.untracked), warn: false, caption: `of ${menu.length} items` },
           { label: "Stock value at selling price", value: stockValueText(worth), warn: false, caption: worth.caption },
         ].map((t) => (
           <div key={t.label} className="border border-neutral-200 bg-white p-4 text-center">
@@ -426,7 +437,7 @@ export default function InventoryPanel({ canSetPrice = false }: { canSetPrice?: 
         ))}
       </div>
 
-      <Card title={narrowed ? `Stock on hand (${shown.length} of ${menu.length})` : `Stock on hand (${menu.length})`}>
+      <Card title={narrowed ? `Stock in hand (${shown.length} of ${menu.length})` : `Stock in hand (${menu.length})`}>
         {menu.length === 0 ? (
           <Empty text="No menu items yet." />
         ) : (
@@ -442,11 +453,11 @@ export default function InventoryPanel({ canSetPrice = false }: { canSetPrice?: 
               />
               {counting ? (
                 <span className="ml-auto bg-neutral-900 px-2 py-1 text-[0.6rem] font-bold uppercase tracking-widest text-[#ffe500]">
-                  Stock count in progress
+                  Stock take in progress
                 </span>
               ) : (
                 <button type="button" onClick={startCount} className={`${primarySmallBtnCls} ml-auto`}>
-                  Start stock count
+                  Start stock take
                 </button>
               )}
             </div>
@@ -479,7 +490,8 @@ export default function InventoryPanel({ canSetPrice = false }: { canSetPrice?: 
             {counting && (
               <p className="mb-3 border border-neutral-900 bg-[#fffdf0] px-3 py-2 text-xs leading-relaxed text-neutral-800">
                 Walk the shelves and type what is physically there for each item, in the unit shown beside
-                the box. Rows you leave blank are not changed. Nothing is saved until you press Save count.
+                the box. That figure becomes the new balance. Rows you leave blank are not changed. Nothing is
+                saved until you press Save stock take.
               </p>
             )}
 
@@ -503,10 +515,10 @@ export default function InventoryPanel({ canSetPrice = false }: { canSetPrice?: 
                   <thead>
                     <tr>
                       <th className={thCls}>Item</th>
-                      <th className={thCls}>On hand</th>
-                      <th className={`${thCls} hidden md:table-cell`}>Warn at</th>
+                      <th className={thCls}>In hand</th>
+                      <th className={`${thCls} hidden md:table-cell`}>Reorder level</th>
                       <th className={thCls}>On the menu</th>
-                      <th className={thCls}>{counting ? "Counted now" : "Record"}</th>
+                      <th className={thCls}>{counting ? "Physical count" : "Record"}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -535,7 +547,7 @@ export default function InventoryPanel({ canSetPrice = false }: { canSetPrice?: 
                             <td className={tdCls}>
                               <span className="font-bold text-neutral-900">{m.name}</span>
                               <span className="block text-[0.6rem] text-neutral-400">
-                                {ksh(m.price_ksh)} per {m.unit}
+                                Sells at {ksh(m.price_ksh)} per {m.unit}
                               </span>
                             </td>
                             <td className={tdCls}>
@@ -551,6 +563,11 @@ export default function InventoryPanel({ canSetPrice = false }: { canSetPrice?: 
                                   {badge.text}
                                 </span>
                               </span>
+                              {tracked && level && level.qty > 0 && (
+                                <span className="block text-[0.6rem] text-neutral-500">
+                                  Worth {ksh(level.qty * m.price_ksh)}
+                                </span>
+                              )}
                               {touched && <span className="block text-[0.6rem] text-neutral-500">{touched}</span>}
                               {impact && (
                                 <span className={`block text-[0.6rem] ${TONE_CLS[impact.tone]}`}>{impact.text}</span>
@@ -588,7 +605,7 @@ export default function InventoryPanel({ canSetPrice = false }: { canSetPrice?: 
                                 <div className="w-32">
                                   <QtyInput
                                     id={`count-${m.id}`}
-                                    label={`Count for ${m.name} (${m.unit})`}
+                                    label={`Physical count for ${m.name} (${m.unit})`}
                                     unit={m.unit}
                                     value={counts[m.id] ?? ""}
                                     invalid={countError?.id === m.id}
@@ -599,10 +616,10 @@ export default function InventoryPanel({ canSetPrice = false }: { canSetPrice?: 
                               ) : (
                                 <div className="flex flex-nowrap gap-1">
                                   <button onClick={() => open(m, "count")} className={smallBtnCls}>
-                                    Count
+                                    Stock take
                                   </button>
                                   <button onClick={() => open(m, "received")} className={smallBtnCls}>
-                                    Received
+                                    Stock in
                                   </button>
                                   <button
                                     onClick={() => setOpenRow(expanded ? null : m.id)}
@@ -626,41 +643,41 @@ export default function InventoryPanel({ canSetPrice = false }: { canSetPrice?: 
                                     disabled={nothingToWaste}
                                     className={`${smallBtnCls} bg-white`}
                                   >
-                                    Wasted or spoilt
+                                    Wastage
                                   </button>
                                   <button
                                     onClick={() => open(m, "low")}
                                     className={`${smallBtnCls} bg-white`}
-                                    aria-label={`Change the warning level for ${m.name}`}
+                                    aria-label={`Change the reorder level for ${m.name}`}
                                   >
-                                    Warn at {qtyUnit(lowAt, m.unit)}
+                                    Reorder level {qtyUnit(lowAt, m.unit)}
                                   </button>
                                   {canSetPrice && (
                                     <button
                                       onClick={() => open(m, "price")}
                                       className={`${smallBtnCls} bg-white`}
-                                      aria-label={`Change the price of ${m.name}`}
+                                      aria-label={`Change the selling price of ${m.name}`}
                                     >
-                                      Price {ksh(m.price_ksh)} per {m.unit}
+                                      Selling price {ksh(m.price_ksh)} per {m.unit}
                                     </button>
                                   )}
                                 </div>
                                 {nothingToWaste && (
                                   <p className="mt-1.5 text-[0.65rem] text-neutral-500">
-                                    Wasted or spoilt is off because there is no {m.unit} on record to write off.
-                                    Record a count or a delivery first.
+                                    Wastage is off because there is no {m.unit} on record to write off.
+                                    Record a stock take or stock in first.
                                   </p>
                                 )}
                                 <ul className="mt-2 space-y-0.5 text-[0.7rem] leading-relaxed text-neutral-500">
-                                  <li>{stampLine("Last count", facts?.last_count ?? null, m.unit, "never counted")}</li>
-                                  <li>{stampLine("Last delivery", facts?.last_received ?? null, m.unit, "none recorded", "+")}</li>
+                                  <li>{stampLine("Last stock take", facts?.last_count ?? null, m.unit, "none yet")}</li>
+                                  <li>{stampLine("Last stock in", facts?.last_received ?? null, m.unit, "none recorded", "+")}</li>
                                   <li>
                                     <span className="font-semibold text-neutral-700">Open orders:</span>{" "}
                                     {facts && facts.prep_orders > 0
                                       ? `${facts.prep_orders} still to prepare, ${qtyUnit(facts.prep_qty, m.unit)} in all. ${
                                           tracked
-                                            ? "Already taken off the number on hand."
-                                            : "Not taken off anything: this item is not counted yet."
+                                            ? "Already taken off the stock in hand."
+                                            : "Not taken off anything: this item has had no stock take yet."
                                         }`
                                       : "none waiting on this item."}
                                   </li>
@@ -686,9 +703,9 @@ export default function InventoryPanel({ canSetPrice = false }: { canSetPrice?: 
                                     <div>
                                       <label htmlFor="stock-qty" className={fieldLabelCls}>
                                         {edit.kind === "price"
-                                          ? `Price per ${m.unit} (KSh)`
+                                          ? `Selling price per ${m.unit} (KSh)`
                                           : edit.kind === "low"
-                                            ? `Warn at or below (${m.unit})`
+                                            ? `Reorder at or below (${m.unit})`
                                             : `Quantity (${m.unit})`}
                                       </label>
                                       <QtyInput
@@ -710,7 +727,13 @@ export default function InventoryPanel({ canSetPrice = false }: { canSetPrice?: 
                                           value={note}
                                           maxLength={200}
                                           onChange={(e) => setNote(e.target.value)}
-                                          placeholder={edit.kind === "received" ? "Supplier, invoice" : ""}
+                                          placeholder={
+                                            edit.kind === "received"
+                                              ? "Supplier, delivery note or invoice no."
+                                              : edit.kind === "waste"
+                                                ? "Reason: spoilt, bones and trimmings"
+                                                : ""
+                                          }
                                           className={fieldCls}
                                         />
                                       </div>
@@ -743,14 +766,14 @@ export default function InventoryPanel({ canSetPrice = false }: { canSetPrice?: 
                 <div className="flex flex-wrap items-end gap-2">
                   <div className="min-w-[180px] flex-1">
                     <label htmlFor="count-note" className={fieldLabelCls}>
-                      Note for this count (optional)
+                      Note for this stock take (optional)
                     </label>
                     <input
                       id="count-note"
                       value={countNote}
                       maxLength={200}
                       onChange={(e) => setCountNote(e.target.value)}
-                      placeholder="For example: afternoon check"
+                      placeholder="For example: closing stock, end of day"
                       className={fieldCls}
                     />
                   </div>
@@ -760,7 +783,7 @@ export default function InventoryPanel({ canSetPrice = false }: { canSetPrice?: 
                     onClick={() => void saveCount()}
                     className={primarySmallBtnCls}
                   >
-                    {savingCount ? "Saving…" : `Save count (${entered.length} of ${menu.length})`}
+                    {savingCount ? "Saving…" : `Save stock take (${entered.length} of ${menu.length})`}
                   </button>
                   <button
                     type="button"
@@ -771,7 +794,7 @@ export default function InventoryPanel({ canSetPrice = false }: { canSetPrice?: 
                     }}
                     className={`${smallBtnCls} py-2`}
                   >
-                    Cancel count
+                    Cancel stock take
                   </button>
                 </div>
                 {narrowed && entered.some((m) => !shown.includes(m)) && (
@@ -785,26 +808,28 @@ export default function InventoryPanel({ canSetPrice = false }: { canSetPrice?: 
         )}
         <p className="pt-3 text-[0.65rem] leading-relaxed text-neutral-400">
           Every quantity is in the unit the item is sold in (kg or pc), shown beside each number. An
-          item is tracked from its first delivery or count; after that every order takes stock off
-          by itself and a cancelled order puts it back. Take off menu stops new orders and leaves the
-          stock alone. Wasted or spoilt, under More, writes stock off and leaves the item on the menu.
-          Low stock does not stop customers ordering.
+          item&apos;s stock record starts with its first stock in or stock take; after that every sale
+          takes stock off by itself and a cancelled order puts it back as a sales return. Stock value
+          is the stock in hand multiplied by the selling price, in Kenya shillings. Take off menu stops
+          new orders and leaves the stock alone. Wastage, under More, writes stock off and leaves the
+          item on the menu. Falling below the reorder level does not stop customers ordering.
         </p>
       </Card>
 
-      <Card title="Stock movements (latest 30)">
+      <Card title="Stock card: stock in and stock out (latest 30)">
         {moves.length === 0 ? (
-          <Empty text="Nothing recorded yet. Start with a count or a delivery above." />
+          <Empty text="Nothing recorded yet. Start with a stock take or stock in above." />
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full border-collapse">
               <thead>
                 <tr>
-                  <th className={thCls}>When</th>
+                  <th className={thCls}>Date</th>
                   <th className={thCls}>Item</th>
-                  <th className={thCls}>What</th>
-                  <th className={thCls}>Change</th>
-                  <th className={thCls}>Left</th>
+                  <th className={thCls}>Details</th>
+                  <th className={thCls}>In</th>
+                  <th className={thCls}>Out</th>
+                  <th className={thCls}>Balance</th>
                   <th className={thCls}>By</th>
                   <th className={thCls}>Note</th>
                 </tr>
@@ -815,13 +840,12 @@ export default function InventoryPanel({ canSetPrice = false }: { canSetPrice?: 
                     <td className={`${tdCls} whitespace-nowrap`}>{whenText(mv.created_at, today)}</td>
                     <td className={tdCls}>{nameOf(mv.menu_item_id)}</td>
                     <td className={tdCls}>{REASON_LABEL[mv.reason] ?? mv.reason}</td>
-                    <td
-                      className={`${tdCls} whitespace-nowrap font-mono ${
-                        mv.delta < 0 ? "text-red-700" : mv.delta > 0 ? "text-green-700" : ""
-                      }`}
-                    >
-                      {mv.delta > 0 ? "+" : ""}
-                      {qtyUnit(mv.delta, unitOf(mv.menu_item_id))}
+                    {/* A stock card has one column for what came in and one for what went out. */}
+                    <td className={`${tdCls} whitespace-nowrap font-mono text-green-700`}>
+                      {mv.delta > 0 ? qtyUnit(mv.delta, unitOf(mv.menu_item_id)) : ""}
+                    </td>
+                    <td className={`${tdCls} whitespace-nowrap font-mono text-red-700`}>
+                      {mv.delta < 0 ? qtyUnit(-mv.delta, unitOf(mv.menu_item_id)) : ""}
                     </td>
                     <td className={`${tdCls} whitespace-nowrap font-mono`}>
                       {qtyUnit(mv.qty_after, unitOf(mv.menu_item_id))}
