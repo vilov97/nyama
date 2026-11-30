@@ -9,14 +9,23 @@ refreshes on demand.
 
 | Capability | Where |
 |---|---|
-| Customer drops plotted as pins, colour-coded by direction | `/manager` → *Dispatch map* |
-| Legend per direction with live order counts | map overlay, top-left |
-| Click any pin → order detail + assign / reassign / remove | map → side panel |
-| Per-rider run: stop count vs. cap, planned distance, load bar | side panel → *Rider runs* |
-| Overload warning before you over-assign | assign button + confirm dialog |
+| Day switch: Today, Tomorrow, and any later day that has orders, each with its count | top of the board |
+| Customer drops plotted as pins for the chosen day, colour-coded by direction | `/manager` → *Dispatch* |
+| Tap a pin → the customer opens over the map with one button per rider | map |
+| Customers list with a rider picker on every row, and an *Unassigned* filter | side panel |
+| *Riders going out*: per rider, the stops for that day with time windows, load and distance | side panel |
+| *Copy list*: the same list as plain text to send to riders | side panel |
+| Overload warning before you over-assign | confirm dialog |
 | Dashed line per rider run in driving order (toggleable) | map |
 
-Pins are numbered by planned stop sequence; unassigned pins show `+`.
+Pins without a rider show `+`. A customer who gave an address but no pin is
+assigned from the list.
+
+**Planning tomorrow today.** An order belongs to the shop day (Nairobi) its
+delivery window starts on. Overdue orders stay on Today. Tomorrow's orders can
+be given to riders today; the rider sees them marked "Booked for a later day"
+and cannot mark them picked up until that day (`rider_advance` refuses).
+A rider's load is counted per day.
 
 ## Data model (applied to `nyama-dev`)
 
@@ -61,13 +70,13 @@ Eastlands/Embakasi, CBD/Industrial Area, Kikuyu/Ngong.
 
 `assign()` in `src/pages/DispatchBoard.tsx`:
 
-- **Assign / reassign** → upsert the `deliveries` row, move the order to
-  `assigned`.
-- **Remove from run** → delete the `deliveries` row and park the order back to
-  `ready` (only if it was still `assigned`; a `picked_up` order is left alone so
-  a rider's in-progress run is never silently rewritten).
-- Capacity is checked against the rider's `max_stops` **before** writing, with
-  an explicit confirm when exceeded.
+- **Assign** → insert a `deliveries` row; **reassign** → update its `rider_id`.
+  The `sync_delivery_status` trigger moves the order, the board does not.
+- **Take off the run** → delete the `deliveries` row.
+- Capacity is checked against the rider's `max_stops` for the chosen day
+  **before** writing, with an explicit confirm when exceeded.
+- Only riders who are switched on are offered. A delivery held by a rider who
+  was switched off shows as needing a rider ("Rider switched off: choose another").
 
 ## Security posture (verified with a faithful JWT probe)
 
@@ -119,13 +128,12 @@ the CSP — that is the tighter configuration and worth doing before production.
 
 ## Tests
 
-`src/lib/dispatch.test.ts` — 18 tests: haversine symmetry/zero-distance,
-nearest-neighbour determinism, never-worse-than-input ordering, return-leg
-inclusion, capacity thresholds (including a zero/missing cap), metre/km
-formatting and colour validation.
+`src/lib/dispatch.test.ts`: distance, stop ordering, capacity, planning days
+(Nairobi calendar, overdue orders, later days) and the run-sheet text.
 
-`src/pages/DispatchBoard.test.tsx` — 4 jsdom render tests against a chainable
-Supabase stub that honours `.eq()` filters: the no-tracking promise, the
-per-direction legend, rider-run capacity readout, and the unassigned list.
+`src/pages/DispatchBoard.test.tsx`: the board against a stand-in database that
+keeps writes and a stand-in map whose pins can be tapped: day tabs, assigning
+from a pin and from the list, tomorrow's orders assigned today, reassigning,
+taking off a run, the overload question, refused writes, and the riders list.
 
-Total suite: 37 tests (`npm test`).
+Run everything with `npm test`.

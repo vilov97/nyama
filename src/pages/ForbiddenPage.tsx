@@ -1,7 +1,7 @@
 import { Link, useNavigate } from "react-router-dom";
 import { useAuth } from "../auth/AuthProvider";
 import AuthLayout from "../auth/AuthLayout";
-import { homeForRole } from "../auth/roles";
+import { ROLE_LABEL, homeForRole } from "../auth/roles";
 
 /** 403 — reached when a signed-in user opens a portal outside their role. */
 export default function ForbiddenPage() {
@@ -22,7 +22,7 @@ export default function ForbiddenPage() {
             <span className="font-bold">{user.email}</span>
             {role && (
               <>
-                {" "}with the <span className="font-bold">{role}</span> role
+                {" "}with the <span className="font-bold">{ROLE_LABEL[role].toLowerCase()}</span> role
               </>
             )}
             , which doesn&apos;t have access to this area.

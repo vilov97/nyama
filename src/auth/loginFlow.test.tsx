@@ -23,6 +23,7 @@ const accounts: Record<string, { id: string; password: string; role: string; met
   "demo-kitchen@kwamaiko.test": { id: "u-kitchen", password: "pw-kitchen", role: "kitchen" },
   "demo-manager@kwamaiko.test": { id: "u-manager", password: "pw-manager", role: "manager", meta: { mfa_exempt: true } },
   "real-manager@kwamaiko.test": { id: "u-manager-2", password: "pw-manager-2", role: "manager" },
+  "assistant@kwamaiko.test": { id: "u-assistant", password: "pw-assistant", role: "assistant_manager" },
 };
 
 const fake = {
@@ -112,6 +113,7 @@ import { AuthProvider } from "./AuthProvider";
 import { RequireRole } from "./RequireRole";
 import LoginPage from "../pages/LoginPage";
 import ForbiddenPage from "../pages/ForbiddenPage";
+import Navbar from "../components/Navbar";
 import { cart } from "../lib/cart";
 import type { MenuItem } from "../lib/basket";
 
@@ -140,13 +142,14 @@ const renderAt = (path: string) =>
     <MemoryRouter initialEntries={[path]}>
       <AuthProvider>
         <Routes>
+          <Route path="/" element={<Navbar />} />
           <Route path="/login" element={<LoginPage />} />
           <Route path="/403" element={<ForbiddenPage />} />
           <Route path="/mfa-enroll" element={<p>authenticator page</p>} />
           <Route path="/checkout" element={<RequireRole allow={["customer"]}><Checkout /></RequireRole>} />
           <Route path="/app" element={<RequireRole allow={["customer"]}><p>my orders page</p></RequireRole>} />
           <Route path="/kitchen" element={<RequireRole allow={["kitchen", "manager", "admin"]}><p>kitchen page</p></RequireRole>} />
-          <Route path="/manager" element={<RequireRole allow={["manager", "admin"]}><p>manager page</p></RequireRole>} />
+          <Route path="/manager" element={<RequireRole allow={["assistant_manager", "manager", "admin"]}><p>manager page</p></RequireRole>} />
         </Routes>
       </AuthProvider>
     </MemoryRouter>
@@ -236,6 +239,13 @@ describe("where each account lands", () => {
     expect(screen.queryByText("manager page")).toBeNull();
   });
 
+  it("sends an assistant manager to the manager page, with no authenticator step", async () => {
+    renderAt("/login");
+    await signIn("assistant@kwamaiko.test", "pw-assistant");
+    expect(await screen.findByText("manager page")).toBeTruthy();
+    expect(screen.queryByText("authenticator page")).toBeNull();
+  });
+
   it("does not carry one account's role over to the next sign-in", async () => {
     fake.session = {
       access_token: "token",
@@ -321,5 +331,47 @@ describe("a session that is already open", () => {
 
     await waitFor(() => expect(screen.getByRole("button", { name: "Sign in" })).toBeTruthy());
     expect(forbidden()).toBeNull();
+  });
+
+  it("still shows as signed in on the home page: no Sign in link, a way back to their orders", async () => {
+    openSession();
+    renderAt("/");
+    const back = await screen.findByRole("link", { name: "My orders" });
+    expect(back.getAttribute("href")).toBe("/app");
+    expect(screen.getByRole("button", { name: "Sign out" })).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "Sign in" })).toBeNull();
+  });
+
+  it("points staff on the home page back to their dashboard", async () => {
+    fake.session = {
+      access_token: "token",
+      user: { id: "u-manager", email: "demo-manager@kwamaiko.test", app_metadata: { user_role: "manager", mfa_exempt: true } },
+    };
+    renderAt("/");
+    const back = await screen.findByRole("link", { name: "Dashboard" });
+    expect(back.getAttribute("href")).toBe("/manager");
+  });
+
+  it("goes straight to the person's own page when the sign-in page is opened again", async () => {
+    openSession();
+    renderAt("/login");
+    expect(await screen.findByText("my orders page")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Sign in" })).toBeNull();
+  });
+
+  it("signs out from the home page only when Sign out is pressed", async () => {
+    openSession();
+    renderAt("/");
+    fireEvent.click(await screen.findByRole("button", { name: "Sign out" }));
+    expect(await screen.findByRole("link", { name: "Sign in" })).toBeTruthy();
+    expect(fake.session).toBeNull();
+  });
+});
+
+describe("the home page for a visitor", () => {
+  it("offers Sign in when nobody is signed in", async () => {
+    renderAt("/");
+    expect(await screen.findByRole("link", { name: "Sign in" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Sign out" })).toBeNull();
   });
 });

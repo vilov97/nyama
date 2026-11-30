@@ -96,7 +96,7 @@ export default function Portals() {
         </div>
 
         <p className="mt-8 text-center text-[0.6rem] text-neutral-400">
-          Staff sign in with provisioned accounts · Customers can{" "}
+          Staff are registered by the manager · Customers can{" "}
           <Link to="/signup" className="underline hover:text-neutral-900">
             create an account
           </Link>

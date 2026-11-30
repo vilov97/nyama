@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useAuth } from "./AuthProvider";
+import { ROLE_LABEL } from "./roles";
 
 /** Shared header + layout for the four role portals. */
 export default function PortalShell({
@@ -32,7 +33,7 @@ export default function PortalShell({
           <div className="flex items-center gap-3">
             {role && (
               <span className="bg-neutral-900 px-2 py-1 text-[0.6rem] font-bold uppercase tracking-widest text-[#ffe500]">
-                {role}
+                {ROLE_LABEL[role] ?? role}
               </span>
             )}
             <span className="hidden text-xs text-neutral-500 sm:inline">

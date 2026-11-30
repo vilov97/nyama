@@ -18,7 +18,7 @@ authenticator code.
 
 1. **Customer** - `/shop`, add cuts, Checkout, choose Delivery, drop a pin, place the order.
 2. **Kitchen** - `/kitchen`: move the order on from the Cook now tab until it is ready.
-3. **Manager** - `/manager`: select the order on the dispatch board and pick Demo Rider.
+3. **Manager** - `/manager`: tap the customer's pin (or find them in the customers list) and pick a rider.
 4. **Rider** - `/ride`: Picked up, then Delivered.
 5. **Customer** - `/app`: the order shows as delivered.
 
@@ -30,8 +30,20 @@ Both passes were run over real HTTP with these four accounts on 2026-11-29
 The two test orders were deleted afterwards. The pages themselves were not
 clicked through in a browser during that run.
 
-Known gap: nothing in any portal marks an order as paid, so a delivered or
-collected order keeps showing as unpaid.
+Payment is recorded by the manager: `/manager` → Money → *Money to bring in*
+→ Cash or M-Pesa.
+
+## Staff are registered in the app
+
+Riders and assistant managers are added by the manager under `/manager` →
+Staff; the admin can also add kitchen staff and managers from `/admin`. See
+`manager-ops.md`.
+
+The `rbac-manager@kwamaiko.test` and `rbac-rider@kwamaiko.test` fixtures were
+switched off on 2026-11-30 (not deleted: orders and audit rows refer to them).
+They cannot sign in and the rider is no longer offered on the dispatch board.
+Four deliveries that the fixture rider held show there as needing a rider. The
+admin can switch either account back on from `/admin`.
 
 ## Removing them
 

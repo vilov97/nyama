@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import type { User } from "@supabase/supabase-js";
 import { getSupabase, type AppRole } from "../lib/supabase";
@@ -23,7 +23,8 @@ import { authErrorDetail, describeAuthError } from "../lib/authErrors";
  * RequireRole after login.
  */
 export default function LoginPage() {
-  const { configured, refreshProfile } = useAuth();
+  const { configured, refreshProfile, user: sessionUser, role: sessionRole, loading, roleResolving } =
+    useAuth();
   const navigate = useNavigate();
 
   const [email, setEmail] = useState("");
@@ -35,6 +36,19 @@ export default function LoginPage() {
   const [error, setError] = useState<string | null>(null);
   const [detail, setDetail] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // Set once the form is used; from then on the form's own flow decides where to go.
+  const submitted = useRef(false);
+
+  // Someone who is already signed in and opens this page (the "Sign in" link,
+  // the back button, a bookmark) is taken to their own page instead of being
+  // shown an empty form, which reads as "you were logged out".
+  useEffect(() => {
+    if (submitted.current) return;
+    if (loading || roleResolving || !sessionUser || !sessionRole) return;
+    const next =
+      sessionRole === "customer" && cart.get().length > 0 ? "/checkout" : homeForRole(sessionRole);
+    navigate(next, { replace: true });
+  }, [loading, roleResolving, sessionUser, sessionRole, navigate]);
 
   if (!configured) return <SetupNotice />;
 
@@ -67,6 +81,7 @@ export default function LoginPage() {
 
   const handleCredentials = async (e: FormEvent) => {
     e.preventDefault();
+    submitted.current = true;
     setError(null);
     setDetail(null);
     setBusy(true);

@@ -6,6 +6,8 @@
  * sequence, and detect when a run is over capacity.
  */
 
+import { addDays, dayLabel, shopDate, shopTime } from "./checkout";
+
 export type LatLng = { lat: number; lng: number };
 
 export type Stop = LatLng & {
@@ -101,4 +103,92 @@ export function formatKm(km: number): string {
 /** Pin colour doubles as the route colour; keeps legend and markers in sync. */
 export function pinColor(routeColor: string | null | undefined): string {
   return routeColor && /^#[0-9a-f]{6}$/i.test(routeColor) ? routeColor : "#737373";
+}
+
+/* ------------------------------------------------------------ planning days */
+
+export type DispatchDay = {
+  /** Shop-time calendar date, "2026-11-30". */
+  date: string;
+  /** "Today", "Tomorrow" or "Thu 3 Dec". */
+  label: string;
+  /** Orders to deliver on that day. */
+  count: number;
+};
+
+/**
+ * The day an order is planned on. Anything overdue belongs to today's board:
+ * it still has to go out, and it must not vanish with yesterday.
+ */
+export function planningDay(dueFrom: string, today: string): string {
+  const day = shopDate(dueFrom);
+  return day < today ? today : day;
+}
+
+/**
+ * The days a manager can plan: always today and tomorrow (so tomorrow's runs
+ * can be handed out the evening before), then any later day with orders.
+ */
+export function dispatchDays(dueFroms: readonly string[], now: Date): DispatchDay[] {
+  const today = shopDate(now);
+  const counts = new Map<string, number>([
+    [today, 0],
+    [addDays(today, 1), 0],
+  ]);
+  for (const due of dueFroms) {
+    const day = planningDay(due, today);
+    counts.set(day, (counts.get(day) ?? 0) + 1);
+  }
+  return [...counts.entries()]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([date, count]) => ({ date, label: dayLabel(date, today), count }));
+}
+
+export type RunSheetStop = {
+  receiver: string | null;
+  phone: string | null;
+  address: string | null;
+  note: string | null;
+  due_from: string;
+  due_by: string;
+  total_ksh: number;
+  is_paid: boolean;
+};
+
+export type RunSheetRider = {
+  name: string;
+  phone: string | null;
+  /** Stops in the order they should be driven. */
+  stops: RunSheetStop[];
+};
+
+/**
+ * The day's rider list as plain text, ready to paste into WhatsApp or print.
+ * Riders with no stops are left out: the list answers "who is going out".
+ */
+export function runSheetText(dayLabelText: string, riders: readonly RunSheetRider[]): string {
+  const going = riders.filter((r) => r.stops.length > 0);
+  const lines: string[] = [`Deliveries · ${dayLabelText}`];
+  if (going.length === 0) {
+    lines.push("", "No rider has been given a delivery yet.");
+    return lines.join("\n");
+  }
+  for (const rider of going) {
+    const stops = rider.stops.length;
+    lines.push(
+      "",
+      `${rider.name}${rider.phone ? ` (${rider.phone})` : ""} · ${stops} ${stops === 1 ? "stop" : "stops"}`
+    );
+    rider.stops.forEach((stop, i) => {
+      const who = stop.receiver || "Customer";
+      const where = stop.address ? `, ${stop.address}` : "";
+      const money = stop.is_paid ? "paid" : `collect KSh ${stop.total_ksh.toLocaleString("en-KE")}`;
+      lines.push(
+        `${i + 1}. ${shopTime(stop.due_from)}–${shopTime(stop.due_by)} ${who}${where}` +
+          `${stop.phone ? `, ${stop.phone}` : ""} · ${money}`
+      );
+      if (stop.note) lines.push(`   Note: ${stop.note}`);
+    });
+  }
+  return lines.join("\n");
 }

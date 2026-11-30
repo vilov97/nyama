@@ -42,6 +42,7 @@ export function homeForRole(role: AppRole | null | undefined): string {
       return "/ride";
     case "kitchen":
       return "/kitchen";
+    case "assistant_manager":
     case "manager":
       return "/manager";
     case "admin":
@@ -49,4 +50,19 @@ export function homeForRole(role: AppRole | null | undefined): string {
     default:
       return "/login";
   }
+}
+
+/** How a role is written for people. */
+export const ROLE_LABEL: Record<AppRole, string> = {
+  customer: "Customer",
+  rider: "Rider",
+  kitchen: "Kitchen",
+  assistant_manager: "Assistant manager",
+  manager: "Manager",
+  admin: "Admin",
+};
+
+/** Label for the link that takes a signed-in person back to their own page. */
+export function homeLabel(role: AppRole | null | undefined): string {
+  return role === "customer" ? "My orders" : "Dashboard";
 }

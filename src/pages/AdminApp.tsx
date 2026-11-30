@@ -8,6 +8,9 @@ import PortalShell, {
   tdCls,
   thCls,
 } from "../auth/PortalShell";
+import { ROLE_LABEL } from "../auth/roles";
+import { errorText } from "../lib/errors";
+import StaffPanel from "./manager/StaffPanel";
 
 type Profile = {
   id: string;
@@ -28,12 +31,14 @@ type AuditRow = {
   created_at: string;
 };
 
-const ROLES: AppRole[] = ["customer", "rider", "manager", "admin"];
+const ROLES: AppRole[] = ["customer", "rider", "kitchen", "assistant_manager", "manager", "admin"];
 
 /**
- * Admin panel (audit P-16/17/20): role assignment + full audit trail.
- * The ONLY place roles can change — enforced by RLS + DB trigger (SoD).
- * Users must re-login after a role change so their JWT claim refreshes.
+ * Admin panel (audit P-16/17/20): staff registration, role assignment and the
+ * full audit trail. Roles and on/off go through staff_set_role() and
+ * staff_set_active(), which write the signed claim as well as the profile, so
+ * the two cannot drift apart. The person is signed out and picks the change up
+ * at their next sign-in.
  */
 export default function AdminApp() {
   const [profiles, setProfiles] = useState<Profile[]>([]);
@@ -72,14 +77,11 @@ export default function AdminApp() {
     setBusy(id);
     setError(null);
     try {
-      const { error: uErr } = await getSupabase()
-        .from("profiles")
-        .update({ role })
-        .eq("id", id);
+      const { error: uErr } = await getSupabase().rpc("staff_set_role", { p_id: id, p_role: role });
       if (uErr) throw uErr;
       await load();
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Role change rejected.");
+      setError(errorText(e, "Role change rejected."));
     } finally {
       setBusy(null);
     }
@@ -89,14 +91,14 @@ export default function AdminApp() {
     setBusy(id);
     setError(null);
     try {
-      const { error: uErr } = await getSupabase()
-        .from("profiles")
-        .update({ is_active: next })
-        .eq("id", id);
+      const { error: uErr } = await getSupabase().rpc("staff_set_active", {
+        p_id: id,
+        p_active: next,
+      });
       if (uErr) throw uErr;
       await load();
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Update rejected.");
+      setError(errorText(e, "Update rejected."));
     } finally {
       setBusy(null);
     }
@@ -111,6 +113,8 @@ export default function AdminApp() {
         </p>
       ) : (
         <>
+          <StaffPanel actorRole="admin" showList={false} onChanged={() => void load()} />
+
           <Card title="All users — assign roles">
             {profiles.length === 0 ? (
               <Empty text="No users yet." />
@@ -144,18 +148,18 @@ export default function AdminApp() {
                             className="border border-neutral-300 bg-white px-1 py-1 text-xs"
                           >
                             {ROLES.map((r) => (
-                              <option key={r} value={r}>{r}</option>
+                              <option key={r} value={r}>{ROLE_LABEL[r]}</option>
                             ))}
                           </select>
                         </td>
-                        <td className={tdCls}>{p.is_active ? "Active" : "Disabled"}</td>
+                        <td className={tdCls}>{p.is_active ? "Active" : "Switched off"}</td>
                         <td className={tdCls}>
                           <button
                             disabled={busy === p.id}
                             onClick={() => void setActive(p.id, !p.is_active)}
                             className={smallBtnCls}
                           >
-                            {p.is_active ? "Disable" : "Enable"}
+                            {p.is_active ? "Switch off" : "Switch on"}
                           </button>
                         </td>
                       </tr>
@@ -165,10 +169,9 @@ export default function AdminApp() {
               </div>
             )}
             <p className="pt-3 text-[0.65rem] leading-relaxed text-neutral-400">
-              Every change is logged below and the user must sign in again for
-              the new role to take effect. To invite staff: create their account
-              in Supabase Dashboard → Authentication → Users → Invite, then set
-              the role here.
+              Every change is logged below. Changing a role or switching an
+              account off signs that person out; a new role applies from their
+              next sign-in. New staff are added with the form above.
             </p>
           </Card>
 

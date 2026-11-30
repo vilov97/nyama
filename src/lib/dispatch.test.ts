@@ -3,10 +3,13 @@ import {
   DEPOT,
   capacityLabel,
   capacityState,
+  dispatchDays,
   formatKm,
   haversineKm,
   pinColor,
+  planningDay,
   routeDistanceKm,
+  runSheetText,
   sequenceStops,
 } from "./dispatch";
 
@@ -129,5 +132,89 @@ describe("robustness", () => {
     expect(capacityLabel(2, undefined)).toBe("Overloaded — 2 of 1");
     // @ts-expect-error deliberately wrong runtime input
     expect(capacityLabel(3, null)).toBe("Overloaded — 3 of 1");
+  });
+});
+
+describe("planning days (Nairobi time, UTC+3)", () => {
+  // 30 Nov 2026, 18:00 in Nairobi.
+  const now = new Date("2026-11-30T15:00:00Z");
+
+  it("puts an order on the day its window starts", () => {
+    expect(planningDay("2026-12-01T07:00:00Z", "2026-11-30")).toBe("2026-12-01");
+  });
+
+  it("uses the shop's calendar, not UTC: 22:30 UTC is already the next day in Nairobi", () => {
+    expect(planningDay("2026-11-30T22:30:00Z", "2026-11-30")).toBe("2026-12-01");
+  });
+
+  it("keeps an overdue order on today's board instead of losing it with yesterday", () => {
+    expect(planningDay("2026-11-26T10:00:00Z", "2026-11-30")).toBe("2026-11-30");
+  });
+
+  it("always offers today and tomorrow, even with nothing booked", () => {
+    expect(dispatchDays([], now)).toEqual([
+      { date: "2026-11-30", label: "Today", count: 0 },
+      { date: "2026-12-01", label: "Tomorrow", count: 0 },
+    ]);
+  });
+
+  it("counts orders per day and adds later days that have orders, in date order", () => {
+    const days = dispatchDays(
+      [
+        "2026-12-03T08:00:00Z", // Thursday
+        "2026-11-30T09:00:00Z", // today
+        "2026-11-27T09:00:00Z", // overdue, counts as today
+        "2026-12-01T07:00:00Z", // tomorrow
+        "2026-12-01T11:00:00Z", // tomorrow
+      ],
+      now
+    );
+    expect(days).toEqual([
+      { date: "2026-11-30", label: "Today", count: 2 },
+      { date: "2026-12-01", label: "Tomorrow", count: 2 },
+      { date: "2026-12-03", label: "Thu 3 Dec", count: 1 },
+    ]);
+  });
+});
+
+describe("runSheetText (the list of riders going out)", () => {
+  const stop = {
+    receiver: "Wanjiru",
+    phone: "+254712000002",
+    address: "Westlands Rd 2",
+    note: "Call at the gate",
+    due_from: "2026-12-01T07:00:00Z",
+    due_by: "2026-12-01T09:00:00Z",
+    total_ksh: 2500,
+    is_paid: false,
+  };
+
+  it("lists each rider with their stops, times in shop time, and what to collect", () => {
+    const text = runSheetText("Tomorrow", [
+      { name: "Kimani", phone: "0711000111", stops: [stop, { ...stop, receiver: "Otieno", note: null, is_paid: true }] },
+    ]);
+    expect(text.split("\n")).toEqual([
+      "Deliveries · Tomorrow",
+      "",
+      "Kimani (0711000111) · 2 stops",
+      "1. 10:00–12:00 Wanjiru, Westlands Rd 2, +254712000002 · collect KSh 2,500",
+      "   Note: Call at the gate",
+      "2. 10:00–12:00 Otieno, Westlands Rd 2, +254712000002 · paid",
+    ]);
+  });
+
+  it("leaves out riders who have nothing to deliver", () => {
+    const text = runSheetText("Today", [
+      { name: "Kimani", phone: null, stops: [stop] },
+      { name: "Achieng", phone: null, stops: [] },
+    ]);
+    expect(text).toContain("Kimani · 1 stop");
+    expect(text).not.toContain("Achieng");
+  });
+
+  it("says so when nobody has been given a delivery", () => {
+    expect(runSheetText("Tomorrow", [{ name: "Kimani", phone: null, stops: [] }])).toBe(
+      "Deliveries · Tomorrow\n\nNo rider has been given a delivery yet."
+    );
   });
 });

@@ -20,8 +20,8 @@ import AdminApp from "./pages/AdminApp";
  *   /                 public homepage            /login /signup /forgot-password (public)
  *   /shop             public catalogue + cart    /checkout customer only
  *   /mfa-enroll       any signed-in user         /app customer · /ride rider
- *   /kitchen          kitchen+manager+admin
- *   /manager          manager+admin              /admin admin only
+ *   /kitchen          kitchen+assistant manager+manager+admin
+ *   /manager          assistant manager+manager+admin        /admin admin only
  */
 export default function App() {
   return (
@@ -71,7 +71,7 @@ export default function App() {
           <Route
             path="/kitchen"
             element={
-              <RequireRole allow={["kitchen", "manager", "admin"]}>
+              <RequireRole allow={["kitchen", "assistant_manager", "manager", "admin"]}>
                 <KitchenApp />
               </RequireRole>
             }
@@ -79,7 +79,7 @@ export default function App() {
           <Route
             path="/manager"
             element={
-              <RequireRole allow={["manager", "admin"]}>
+              <RequireRole allow={["assistant_manager", "manager", "admin"]}>
                 <ManagerApp />
               </RequireRole>
             }

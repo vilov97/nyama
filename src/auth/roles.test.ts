@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { canAccess, homeForRole } from "./roles";
+import { ROLE_LABEL, canAccess, homeForRole, homeLabel, staffMfaRequired } from "./roles";
 
 describe("canAccess (route-guard logic, audit T-RBAC)", () => {
   it("allows a role present in the allow-list", () => {
@@ -37,11 +37,38 @@ describe("homeForRole (post-login routing)", () => {
     expect(homeForRole("rider")).toBe("/ride");
     expect(homeForRole("kitchen")).toBe("/kitchen");
     expect(homeForRole("manager")).toBe("/manager");
+    expect(homeForRole("assistant_manager")).toBe("/manager");
     expect(homeForRole("admin")).toBe("/admin");
   });
 
   it("falls back to login for unknown roles", () => {
     expect(homeForRole(null)).toBe("/login");
     expect(homeForRole(undefined)).toBe("/login");
+  });
+});
+
+describe("assistant manager", () => {
+  it("opens the manager and kitchen pages but not the admin console", () => {
+    expect(canAccess("assistant_manager", ["assistant_manager", "manager", "admin"])).toBe(true);
+    expect(canAccess("assistant_manager", ["kitchen", "assistant_manager", "manager", "admin"])).toBe(true);
+    expect(canAccess("assistant_manager", ["admin"])).toBe(false);
+    expect(canAccess("assistant_manager", ["rider"])).toBe(false);
+  });
+
+  it("owes no authenticator: it cannot touch staff accounts or record money", () => {
+    expect(staffMfaRequired("assistant_manager", {})).toBe(false);
+  });
+
+  it("has a readable name, like every role", () => {
+    expect(ROLE_LABEL.assistant_manager).toBe("Assistant manager");
+    expect(Object.values(ROLE_LABEL).every((label) => !label.includes("_"))).toBe(true);
+  });
+});
+
+describe("homeLabel (the way back from public pages)", () => {
+  it("says My orders to a customer and Dashboard to staff", () => {
+    expect(homeLabel("customer")).toBe("My orders");
+    expect(homeLabel("rider")).toBe("Dashboard");
+    expect(homeLabel("assistant_manager")).toBe("Dashboard");
   });
 });

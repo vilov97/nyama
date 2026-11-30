@@ -181,7 +181,8 @@ export function shopDate(iso: string | Date): string {
   return `${get("year")}-${get("month")}-${get("day")}`;
 }
 
-function addDays(date: string, days: number): string {
+/** A calendar date some days on: "2026-11-30" + 1 is "2026-12-01". */
+export function addDays(date: string, days: number): string {
   const [y, m, d] = date.split("-").map(Number);
   return new Date(Date.UTC(y!, m! - 1, d! + days)).toISOString().slice(0, 10);
 }

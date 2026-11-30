@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
 import { getSupabase } from "../lib/supabase";
+import { errorText } from "../lib/errors";
 import { useAuth } from "../auth/AuthProvider";
 import PortalShell, { Card, Empty, portalErrorCls, smallBtnCls } from "../auth/PortalShell";
-import { dueLabel } from "../lib/checkout";
+import { dueLabel, isDueToday } from "../lib/checkout";
 
 type Run = {
   delivery_id: string;
@@ -75,11 +76,16 @@ export default function RiderApp() {
       if (uErr) throw uErr;
       await load();
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Update rejected.");
+      setError(errorText(e, "Update rejected."));
     } finally {
       setBusyId(null);
     }
   };
+
+  // A manager can hand out tomorrow's deliveries today. The rider sees them
+  // early, but they are picked up on their own day (the database refuses too).
+  const now = new Date();
+  const upcoming = runs.filter((r) => !isDueToday(r.due_from, now)).length;
 
   return (
     <PortalShell kicker="Rider · Field interface" title="My runs">
@@ -89,7 +95,13 @@ export default function RiderApp() {
           Loading…
         </p>
       ) : (
-        <Card title={`Active runs (${runs.length})`}>
+        <Card
+          title={
+            upcoming > 0
+              ? `Active runs (${runs.length - upcoming} today · ${upcoming} later)`
+              : `Active runs (${runs.length})`
+          }
+        >
           {runs.length === 0 ? (
             <Empty text="No active runs. New dispatches from your manager will appear here." />
           ) : (
@@ -174,7 +186,12 @@ export default function RiderApp() {
                         Call
                       </a>
                     )}
-                    {r.delivery_status === "assigned" && (
+                    {r.delivery_status === "assigned" && !isDueToday(r.due_from, now) && (
+                      <span className="self-center text-[0.6rem] font-bold uppercase tracking-widest text-neutral-400">
+                        Booked for a later day
+                      </span>
+                    )}
+                    {r.delivery_status === "assigned" && isDueToday(r.due_from, now) && (
                       <button
                         disabled={busyId === r.delivery_id}
                         onClick={() => void advance(r.delivery_id, "picked_up")}
