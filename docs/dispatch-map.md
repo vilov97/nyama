@@ -16,6 +16,10 @@ refreshes on demand.
 | *Riders going out*: per rider, the stops for that day with time windows, load and distance | side panel |
 | *Copy list*: the same list as plain text to send to riders | side panel |
 | Overload warning before you over-assign | confirm dialog |
+| Search by customer (name, phone, address) or by rider | under the day switch |
+| *Edit order*: receiver, phone, address, pin, notes, delivery time, items | open customer, or *Edit* on a list row |
+| *Move to another rider* | open customer, or the rider picker on a list row |
+| *Return to kitchen* with a reason the cooks see | open customer, once the order is ready |
 | Dashed line per rider run in driving order (toggleable) | map |
 
 Pins without a rider show `+`. A customer who gave an address but no pin is
@@ -78,6 +82,63 @@ Eastlands/Embakasi, CBD/Industrial Area, Kikuyu/Ngong.
 - Only riders who are switched on are offered. A delivery held by a rider who
   was switched off shows as needing a rider ("Rider switched off: choose another").
 
+## Search
+
+One box under the day switch. Every word typed has to appear in the delivery:
+receiver, the account that placed the order, phone, address, rider note, or the
+name or phone of the rider carrying it. Phone numbers match however they are
+typed (`0712 345` finds `+254712345…`). `matchesSearch` in `src/lib/dispatch.ts`.
+
+- The customers list and *Riders going out* both narrow. A rider's run shows
+  when the rider matches or one of the stops does; a matching rider with no
+  deliveries shows under *Free*.
+- Matching pins are enlarged on the map.
+- The search looks at the chosen day. When other days have matches, a button
+  per day says how many ("Tomorrow: 1 more") and switches to it.
+
+## Editing an order
+
+`OrderEditDialog` (`src/pages/manager/OrderEditDialog.tsx`) saves through
+`order_edit(p_order, p)`; `p` holds only the keys that changed
+(`buildOrderEdit` in `src/lib/orderEdit.ts`). Assistant manager, manager and
+admin. Every save writes an `order.edited` row to `audit_logs` with what
+changed and the before and after values.
+
+| Field | Rule |
+|---|---|
+| Receiver, phone, address, rider note, kitchen note | Same rules as checkout. Allowed until the order is closed, also after pick-up |
+| Pin | Tapped on a map. "Use my location" is not offered: the manager's position is not the customer's |
+| Delivery time | Any open slot from `checkout_options`. Not after pick-up. Capacity of the new slot is **not** rechecked |
+| Items | Change a quantity, remove a line, add an item that is on the menu at today's price. Not after pick-up. At least one line stays |
+
+What follows from an item change:
+
+- Subtotal and total are recomputed in the database.
+- Tracked stock moves with it (`_order_stock_shift`): more sold takes stock,
+  less sold gives back at most what this order took.
+- If cooking had started, the kitchen card shows "The order was changed. Check
+  the items." A ready order goes back to *Cooking*.
+- A **paid** order cannot change its total. Undo the payment under *Money*
+  first, then edit, then take the payment again.
+
+## Returning an order to the kitchen
+
+`order_return_to_kitchen(p_order, p_reason)`: only for an order the kitchen
+marked ready; the reason is 3 to 200 characters. Same three roles; audited as
+`order.returned_to_kitchen`.
+
+- The order goes back to *Cooking* and appears under *Cook now* in the kitchen
+  with the reason and the time, whatever day it is due.
+- The rider keeps the delivery. If it was already picked up it goes back to
+  *assigned*, and the board says the rider has to bring it back.
+- The rider cannot mark it picked up until the kitchen marks it ready again
+  (`rider_advance` refuses: "The kitchen is fixing this order.").
+- On the board the order reads *Sent back*, with the reason in the open
+  customer, until the kitchen finishes it.
+
+SQL for all of the above: `docs/dispatch-edit-schema.sql` (migrations
+`dispatch_order_edit_return` and `rider_waits_for_returned_order`).
+
 ## Security posture (verified with a faithful JWT probe)
 
 `public.rls_probe_as(email)` builds a real claim set (`sub`, `role`,
@@ -134,6 +195,13 @@ the CSP — that is the tighter configuration and worth doing before production.
 `src/pages/DispatchBoard.test.tsx`: the board against a stand-in database that
 keeps writes and a stand-in map whose pins can be tapped: day tabs, assigning
 from a pin and from the list, tomorrow's orders assigned today, reassigning,
-taking off a run, the overload question, refused writes, and the riders list.
+taking off a run, the overload question, refused writes, and the riders list;
+search by customer, phone, address and rider, including matches on another
+day; editing (details, items, time, pin, paid and picked-up orders, refusals);
+returning to the kitchen.
+
+`src/lib/orderEdit.test.ts`: which fields count as changed, totals, and the
+reasons a change cannot be saved. `src/pages/KitchenApp.test.tsx`: the
+manager's reason on the kitchen card.
 
 Run everything with `npm test`.

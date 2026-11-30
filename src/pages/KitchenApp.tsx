@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { getSupabase } from "../lib/supabase";
 import PortalShell, { portalErrorCls, smallBtnCls } from "../auth/PortalShell";
-import { dueLabel, type DueTone, type Fulfilment, type Substitution } from "../lib/checkout";
+import { errorText } from "../lib/errors";
+import { dueLabel, shopTime, type DueTone, type Fulfilment, type Substitution } from "../lib/checkout";
 
 type CookStatus = "pending" | "accepted" | "preparing" | "ready" | "done";
 
@@ -21,13 +22,16 @@ type QueueOrder = {
   substitution: Substitution;
   kitchen_note: string | null;
   items: KitchenItem[];
+  /** Set while an order a manager sent back (or changed) is being redone. */
+  returned_reason: string | null;
+  returned_at: string | null;
 };
 
 type Tab = "now" | "ready" | "later";
 
 /** Must list exactly the columns public.kitchen_queue projects. */
 const QUEUE_COLUMNS =
-  "order_id, cook_status, delivery_status, fulfilment, created_at, due_from, due_by, is_scheduled, is_today, receiver, substitution, kitchen_note, items";
+  "order_id, cook_status, delivery_status, fulfilment, created_at, due_from, due_by, is_scheduled, is_today, receiver, substitution, kitchen_note, items, returned_reason, returned_at";
 
 const SUBSTITUTION_FOR_KITCHEN: Record<Substitution, string> = {
   call_me: "tell the manager — the customer wants a call first",
@@ -73,7 +77,7 @@ export default function KitchenApp() {
       if (qErr) throw qErr;
       setOrders((data ?? []) as unknown as QueueOrder[]);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not load the kitchen queue.");
+      setError(errorText(e, "Could not load the kitchen queue."));
     } finally {
       setLoading(false);
     }
@@ -86,8 +90,9 @@ export default function KitchenApp() {
   const groups = useMemo(() => {
     const cooking = orders.filter((o) => o.cook_status !== "ready");
     return {
-      now: cooking.filter((o) => o.is_today),
-      later: cooking.filter((o) => !o.is_today),
+      // An order the manager sent back is work for now, whatever day it is due.
+      now: cooking.filter((o) => o.is_today || !!o.returned_reason),
+      later: cooking.filter((o) => !o.is_today && !o.returned_reason),
       ready: orders.filter((o) => o.cook_status === "ready"),
     };
   }, [orders]);
@@ -116,7 +121,7 @@ export default function KitchenApp() {
       if (uErr) throw uErr;
       await load();
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not update that order.");
+      setError(errorText(e, "Could not update that order."));
     } finally {
       setBusyId(null);
     }
@@ -214,6 +219,15 @@ export default function KitchenApp() {
                   </div>
                   <p className={`text-right text-[0.7rem] font-bold ${TONE_CLS[due.tone]}`}>{due.text}</p>
                 </div>
+
+                {o.returned_reason && (
+                  <p role="note" className="mt-3 border border-amber-300 bg-amber-50 px-2.5 py-2 text-xs text-amber-900">
+                    <span className="block text-[0.6rem] font-bold uppercase tracking-wider text-amber-700">
+                      From the manager{o.returned_at ? ` · ${shopTime(o.returned_at)}` : ""}
+                    </span>
+                    <span className="font-semibold">{o.returned_reason}</span>
+                  </p>
+                )}
 
                 {o.items.length === 0 ? (
                   <p className="mt-2 text-xs italic text-amber-700">

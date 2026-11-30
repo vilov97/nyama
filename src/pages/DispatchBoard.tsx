@@ -8,6 +8,7 @@ import {
   capacityState,
   dispatchDays,
   formatKm,
+  matchesSearch,
   pinColor,
   planningDay,
   routeDistanceKm,
@@ -16,6 +17,9 @@ import {
 } from "../lib/dispatch";
 import { depotIcon, pinIcon, useLeafletMap, withAlpha } from "../lib/leaflet";
 import { dueLabel, shopDate, shopTime, type DueTone } from "../lib/checkout";
+import { editSavedText, type OrderEditResult } from "../lib/orderEdit";
+import OrderEditDialog from "./manager/OrderEditDialog";
+import { noticeCls } from "./manager/ui";
 
 type Route = { id: string; name: string; color: string };
 
@@ -53,7 +57,13 @@ type DeliveryOrder = {
   drop_address: string | null;
   due_from: string;
   due_by: string;
+  kitchen_note: string | null;
+  delivery_fee_ksh: number;
+  kitchen_return_reason: string | null;
 };
+
+/** Ready-made reasons for sending an order back, one tap each. */
+const RETURN_REASONS = ["Item missing", "Wrong item", "Not packed properly", "Gone cold"];
 
 const DUE_CLS: Record<DueTone, string> = {
   later: "text-neutral-500",
@@ -84,6 +94,10 @@ type OrderRow = DeliveryOrder & {
   coord: { lat: number; lng: number } | null;
 };
 
+/** Sent back by a manager and not yet finished again by the kitchen. */
+const isSentBack = (o: Pick<DeliveryOrder, "cook_status" | "kitchen_return_reason">) =>
+  !!o.kitchen_return_reason && (o.cook_status === "accepted" || o.cook_status === "preparing");
+
 /** Orders that still need (or already have) a rider — delivered/cancelled are history. */
 const LIVE_STATUSES = ["pending", "accepted", "preparing", "ready", "assigned", "picked_up"];
 
@@ -96,6 +110,10 @@ const kickerCls = "text-[0.55rem] font-bold uppercase tracking-[0.15em] text-neu
  * pick the rider straight from the customers list. The day switch lets
  * tomorrow's booked orders be planned today, and "Riders going out" is the
  * resulting list of who delivers what.
+ *
+ * The search box narrows both lists by customer (name, phone, address) or by
+ * rider. An open customer can also be edited, moved to another rider, or sent
+ * back to the kitchen.
  */
 export default function DispatchBoard() {
   const [orders, setOrders] = useState<DeliveryOrder[]>([]);
@@ -113,6 +131,11 @@ export default function DispatchBoard() {
   const [showRoute, setShowRoute] = useState<Record<string, boolean>>({});
   const [mapReady, setMapReady] = useState(false);
   const [copyState, setCopyState] = useState<"idle" | "copied" | "manual">("idle");
+  const [query, setQuery] = useState("");
+  const [notice, setNotice] = useState<string | null>(null);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [returning, setReturning] = useState(false);
+  const [returnReason, setReturnReason] = useState("");
 
   const layerRef = useRef<LeafletNs.LayerGroup | null>(null);
   const LRef = useRef<typeof LeafletNs | null>(null);
@@ -126,7 +149,7 @@ export default function DispatchBoard() {
         sb
           .from("orders")
           .select(
-            "id, customer_id, status, total_ksh, is_paid, drop_note, drop_lat, drop_lng, route_id, receiver, receiver_phone, cook_status, delivery_status, created_at, drop_address, due_from, due_by"
+            "id, customer_id, status, total_ksh, is_paid, drop_note, drop_lat, drop_lng, route_id, receiver, receiver_phone, cook_status, delivery_status, created_at, drop_address, due_from, due_by, kitchen_note, delivery_fee_ksh, kitchen_return_reason"
           )
           .in("status", LIVE_STATUSES)
           // Pickup orders are handed over at the counter and never need a rider.
@@ -184,29 +207,49 @@ export default function DispatchBoard() {
   const dayPhrase =
     dayName === "Today" ? "today" : dayName === "Tomorrow" ? "tomorrow" : `on ${dayName}`;
 
-  const rows: OrderRow[] = useMemo(
+  /** Every live delivery, whatever its day: the search looks across days. */
+  const allRows: OrderRow[] = useMemo(
     () =>
-      orders
-        .filter((o) => planningDay(o.due_from, today) === day)
-        .map((o) => {
-          const route = routes.find((r) => r.id === o.route_id) ?? null;
-          const assignment = assignments.find((a) => a.order_id === o.id) ?? null;
-          const rider = staff.find((s) => s.id === assignment?.rider_id) ?? null;
-          const coord =
-            o.drop_lat != null && o.drop_lng != null ? { lat: o.drop_lat, lng: o.drop_lng } : null;
-          return { ...o, route, assignment, rider, coord };
-        }),
-    [orders, routes, assignments, staff, day, today]
+      orders.map((o) => {
+        const route = routes.find((r) => r.id === o.route_id) ?? null;
+        const assignment = assignments.find((a) => a.order_id === o.id) ?? null;
+        const rider = staff.find((s) => s.id === assignment?.rider_id) ?? null;
+        const coord =
+          o.drop_lat != null && o.drop_lng != null ? { lat: o.drop_lat, lng: o.drop_lng } : null;
+        return { ...o, route, assignment, rider, coord };
+      }),
+    [orders, routes, assignments, staff]
   );
 
-  const unassigned = rows.filter((r) => !r.rider);
-  const listed = onlyUnassigned ? unassigned : rows;
-  const selected = rows.find((r) => r.id === selectedId) ?? null;
+  const rows: OrderRow[] = useMemo(
+    () => allRows.filter((o) => planningDay(o.due_from, today) === day),
+    [allRows, day, today]
+  );
 
   const customerName = (row: OrderRow) =>
     row.receiver || profiles[row.customer_id]?.full_name || `Order ${row.id.slice(0, 6)}`;
   const customerAddress = (row: OrderRow) =>
     row.drop_address || profiles[row.customer_id]?.drop_address || null;
+
+  const searching = query.trim() !== "";
+  /** A delivery answers the search by its customer or by the rider carrying it. */
+  const rowMatches = (row: OrderRow) =>
+    matchesSearch(query, [
+      customerName(row),
+      profiles[row.customer_id]?.full_name,
+      row.receiver_phone,
+      profiles[row.customer_id]?.phone,
+      customerAddress(row),
+      row.drop_note,
+      row.rider?.full_name,
+      row.rider?.phone,
+    ]);
+  const riderMatches = (rider: Staff) => matchesSearch(query, [rider.full_name, rider.phone]);
+
+  const unassigned = rows.filter((r) => !r.rider);
+  const listed = (onlyUnassigned ? unassigned : rows).filter(rowMatches);
+  const selected = rows.find((r) => r.id === selectedId) ?? null;
+  const editing = allRows.find((r) => r.id === editingId) ?? null;
 
   /** Per-rider runs for the chosen day: stops in time order, distance, load. */
   const riderRuns = useMemo(() => {
@@ -226,6 +269,21 @@ export default function DispatchBoard() {
 
   const going = riderRuns.filter((run) => run.stops.length > 0);
   const free = riderRuns.filter((run) => run.stops.length === 0);
+  // While searching: a rider's run shows when the rider or one of the stops matches.
+  const goingShown = searching
+    ? going.filter((run) => riderMatches(run.rider) || run.stops.some(rowMatches))
+    : going;
+  const freeShown = searching ? free.filter((run) => riderMatches(run.rider)) : free;
+  /** Matches on the days that are not on screen, so a search never looks empty by mistake. */
+  const otherDayHits = searching
+    ? days
+        .filter((d) => d.date !== day)
+        .map((d) => ({
+          ...d,
+          hits: allRows.filter((r) => planningDay(r.due_from, today) === d.date && rowMatches(r)).length,
+        }))
+        .filter((d) => d.hits > 0)
+    : [];
 
   const sheetText = runSheetText(
     dayName,
@@ -279,6 +337,8 @@ export default function DispatchBoard() {
     const focused = new Set(
       riderRuns.filter((r) => r.rider.id === focusRider).flatMap((r) => r.stops.map((s) => s.id))
     );
+    // While searching, the pins that answer the search stand out.
+    if (searching) rows.filter(rowMatches).forEach((r) => focused.add(r.id));
 
     rows.forEach((row) => {
       if (!row.coord) return;
@@ -291,18 +351,28 @@ export default function DispatchBoard() {
         title: row.receiver ?? row.drop_note ?? row.id.slice(0, 8),
       });
       marker.on("click", () => {
-        setSelectedId(row.id);
+        openCustomer(row.id);
         if (!row.coord) return;
         mapRef.current?.panTo([row.coord.lat, row.coord.lng]);
       });
       marker.addTo(layer);
     });
-  }, [mapReady, rows, riderRuns, selectedId, focusRider, showRoute, mapRef]);
+    // rowMatches is rebuilt each render; query and profiles are what it depends on.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mapReady, rows, riderRuns, selectedId, focusRider, showRoute, mapRef, query, profiles]);
+
+  /** Open a customer's sheet; the send-back form never carries over from another customer. */
+  const openCustomer = (id: string | null) => {
+    setSelectedId(id);
+    setReturning(false);
+    setReturnReason("");
+  };
 
   const assign = async (orderRow: OrderRow, riderId: string | null) => {
     if (riderId === (orderRow.rider?.id ?? null) && !(riderId === null && orderRow.assignment)) return;
     setBusy(true);
     setError(null);
+    setNotice(null);
     try {
       const sb = getSupabase();
       if (riderId === null) {
@@ -338,13 +408,55 @@ export default function DispatchBoard() {
         if (iErr) throw iErr;
       }
       // Done with this customer: close the sheet so the next pin can be tapped.
-      setSelectedId(null);
+      openCustomer(null);
       await load();
     } catch (e) {
       setError(errorText(e, "Could not update the run."));
     } finally {
       setBusy(false);
     }
+  };
+
+  /** Send a finished order back to the kitchen with the reason the cooks will read. */
+  const returnToKitchen = async (orderRow: OrderRow) => {
+    const reason = returnReason.trim();
+    if (reason.length < 3) {
+      setError("Say what the kitchen needs to fix.");
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const { data, error: rpcErr } = await getSupabase().rpc("order_return_to_kitchen", {
+        p_order: orderRow.id,
+        p_reason: reason,
+      });
+      if (rpcErr) throw rpcErr;
+      const res = data as { was_picked_up: boolean; rider_kept: boolean };
+      const riderName = orderRow.rider?.full_name || "The rider";
+      setNotice(
+        `${customerName(orderRow)}'s order is back with the kitchen: "${reason}".` +
+          (res.was_picked_up
+            ? ` ${riderName} had already picked it up and has to bring it back.`
+            : res.rider_kept
+              ? ` ${riderName} keeps the delivery and goes once it is ready again.`
+              : "")
+      );
+      openCustomer(null);
+      await load();
+    } catch (e) {
+      setError(errorText(e, "Could not send the order back to the kitchen."));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const onEdited = async (name: string, result: OrderEditResult) => {
+    setEditingId(null);
+    setError(null);
+    setNotice(editSavedText(name, result));
+    await load();
   };
 
   const copySheet = async () => {
@@ -360,7 +472,7 @@ export default function DispatchBoard() {
 
   const pickDay = (date: string) => {
     setPickedDay(date);
-    setSelectedId(null);
+    openCustomer(null);
     setFocusRider(null);
     setCopyState("idle");
   };
@@ -378,8 +490,9 @@ export default function DispatchBoard() {
             Give deliveries to riders
           </h2>
           <p className="mt-0.5 text-[0.7rem] text-neutral-500">
-            Tap a customer&apos;s pin, or use the customers list, and choose a rider. Pins show
-            where to deliver. No live tracking.
+            Tap a customer&apos;s pin, or use the customers list, and choose a rider. Open a
+            customer to edit the order, move it to another rider or send it back to the kitchen.
+            Pins show where to deliver. No live tracking.
           </p>
         </div>
         <button
@@ -418,8 +531,63 @@ export default function DispatchBoard() {
         })}
       </div>
 
+      {/* ---------------- Search ---------------- */}
+      <div className="border-b border-neutral-200 px-4 py-2.5">
+        <div className="flex items-center gap-2">
+          <input
+            type="search"
+            aria-label="Search customers and riders"
+            placeholder="Search a customer, phone, address or rider"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            className="w-full border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-900 outline-none transition-colors focus:border-neutral-900"
+          />
+          {searching && (
+            <button
+              type="button"
+              onClick={() => setQuery("")}
+              className="shrink-0 cursor-pointer border border-neutral-300 px-2.5 py-2 text-[0.6rem] font-bold uppercase tracking-widest text-neutral-600 hover:border-neutral-900 hover:text-neutral-900"
+            >
+              Clear
+            </button>
+          )}
+        </div>
+        {searching && (
+          <p role="status" className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[0.7rem] text-neutral-600">
+            <span>
+              {listed.length === 0
+                ? `Nothing ${dayPhrase} matches “${query.trim()}”.`
+                : `${listed.length} of ${rows.length} ${rows.length === 1 ? "delivery" : "deliveries"} ${dayPhrase} match.`}
+            </span>
+            {otherDayHits.map((d) => (
+              <button
+                key={d.date}
+                type="button"
+                onClick={() => pickDay(d.date)}
+                className="cursor-pointer border border-amber-300 bg-amber-50 px-1.5 py-0.5 text-[0.6rem] font-bold uppercase tracking-wider text-amber-900 hover:border-amber-500"
+              >
+                {d.label}: {d.hits} more
+              </button>
+            ))}
+          </p>
+        )}
+      </div>
+
       {error && (
-        <div className="mx-4 mt-3 border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">{error}</div>
+        <div role="alert" className="mx-4 mt-3 border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">{error}</div>
+      )}
+      {notice && (
+        <div role="status" className={`${noticeCls} mx-4 mb-0 mt-3 flex items-start justify-between gap-3`}>
+          <span>{notice}</span>
+          <button
+            type="button"
+            onClick={() => setNotice(null)}
+            aria-label="Dismiss"
+            className="shrink-0 cursor-pointer font-bold text-green-900"
+          >
+            ×
+          </button>
+        </div>
       )}
 
       <div className="grid gap-0 lg:grid-cols-[1fr_340px]">
@@ -473,28 +641,118 @@ export default function DispatchBoard() {
                       {dueLabel(selected, now).text}
                     </span>
                     {" · "}
-                    {COOK_LABEL[selected.cook_status] ?? selected.cook_status}
+                    {isSentBack(selected) ? "Sent back to the kitchen" : COOK_LABEL[selected.cook_status] ?? selected.cook_status}
                     {" · "}
                     KSh {selected.total_ksh.toLocaleString()} {selected.is_paid ? "paid" : "to collect"}
                     {(selected.receiver_phone || profiles[selected.customer_id]?.phone) &&
                       ` · ${selected.receiver_phone || profiles[selected.customer_id]?.phone}`}
                     {!selected.coord && " · no pin on the map"}
                   </p>
+                  {isSentBack(selected) && (
+                    <p className="mt-0.5 text-[0.7rem] font-semibold text-amber-800">
+                      Kitchen was asked to fix: {selected.kitchen_return_reason}
+                    </p>
+                  )}
                 </div>
                 <button
-                  onClick={() => setSelectedId(null)}
+                  onClick={() => openCustomer(null)}
                   className="shrink-0 cursor-pointer border border-neutral-300 px-2 py-1 text-[0.6rem] font-bold uppercase tracking-widest text-neutral-500 hover:border-neutral-900 hover:text-neutral-900"
                 >
                   Close
                 </button>
               </div>
 
+              {/* ---------------- Order actions ---------------- */}
+              <div className="mt-3 flex flex-wrap gap-1.5">
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => setEditingId(selected.id)}
+                  className="cursor-pointer border border-neutral-900 bg-white px-3 py-2 text-[0.65rem] font-bold uppercase tracking-widest text-neutral-900 transition-colors hover:bg-neutral-900 hover:text-white disabled:opacity-50"
+                >
+                  Edit order
+                </button>
+                {selected.cook_status === "ready" && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    aria-expanded={returning}
+                    onClick={() => {
+                      setReturning((v) => !v);
+                      setError(null);
+                    }}
+                    className={`cursor-pointer border px-3 py-2 text-[0.65rem] font-bold uppercase tracking-widest transition-colors disabled:opacity-50 ${
+                      returning
+                        ? "border-amber-600 bg-amber-100 text-amber-900"
+                        : "border-amber-300 bg-amber-50 text-amber-900 hover:border-amber-600"
+                    }`}
+                  >
+                    Return to kitchen
+                  </button>
+                )}
+              </div>
+              {selected.cook_status !== "ready" && (
+                <p className="mt-1.5 text-[0.65rem] text-neutral-500">
+                  {isSentBack(selected)
+                    ? "The kitchen is redoing this order."
+                    : "Still with the kitchen: it can be returned once the kitchen marks it ready."}
+                </p>
+              )}
+
+              {returning && selected.cook_status === "ready" && (
+                <div className="mt-2 border border-amber-200 bg-amber-50 p-2.5">
+                  <label htmlFor="dispatch-return-reason" className="block text-[0.65rem] font-semibold text-amber-900">
+                    What should the kitchen fix? The cooks see this on the order.
+                  </label>
+                  <div className="mt-1.5 flex flex-wrap gap-1">
+                    {RETURN_REASONS.map((r) => (
+                      <button
+                        key={r}
+                        type="button"
+                        onClick={() => setReturnReason(r)}
+                        className="cursor-pointer border border-amber-300 bg-white px-2 py-1 text-[0.65rem] text-amber-900 hover:border-amber-600"
+                      >
+                        {r}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="mt-1.5 flex flex-wrap gap-1.5">
+                    <input
+                      id="dispatch-return-reason"
+                      value={returnReason}
+                      maxLength={200}
+                      onChange={(e) => setReturnReason(e.target.value)}
+                      placeholder="For example: ribs missing from the pack"
+                      className="min-w-0 flex-1 border border-amber-300 bg-white px-2 py-1.5 text-xs text-neutral-900 outline-none focus:border-amber-700"
+                    />
+                    <button
+                      type="button"
+                      disabled={busy || returnReason.trim().length < 3}
+                      onClick={() => void returnToKitchen(selected)}
+                      className="cursor-pointer border border-neutral-900 bg-neutral-900 px-3 py-1.5 text-[0.65rem] font-bold uppercase tracking-widest text-white transition-colors hover:bg-amber-700 disabled:cursor-not-allowed disabled:opacity-40"
+                    >
+                      {busy ? "Sending…" : "Send back"}
+                    </button>
+                  </div>
+                  <p className="mt-1.5 text-[0.65rem] text-amber-900">
+                    {selected.assignment?.status === "picked_up"
+                      ? `${selected.rider?.full_name || "The rider"} has already picked this up and will have to bring it back.`
+                      : selected.rider
+                        ? `${selected.rider.full_name || "The rider"} keeps the delivery.`
+                        : "It comes back to this list when the kitchen marks it ready again."}
+                  </p>
+                </div>
+              )}
+
+              <p className={`mt-3 ${kickerCls}`}>
+                {selected.rider ? "Move to another rider" : "Give to a rider"}
+              </p>
               {staff.length === 0 ? (
-                <p className="mt-3 text-[0.7rem] text-neutral-500">
+                <p className="mt-1.5 text-[0.7rem] text-neutral-500">
                   No active riders. Register a rider under Staff first.
                 </p>
               ) : (
-                <div className="mt-3 flex flex-wrap gap-1.5">
+                <div className="mt-1.5 flex flex-wrap gap-1.5">
                   {staff.map((rider) => {
                     const count = riderLoad(rider.id);
                     const isCurrent = selected.rider?.id === rider.id;
@@ -543,7 +801,7 @@ export default function DispatchBoard() {
           <div className="border-b border-neutral-200 p-4">
             <div className="flex items-center justify-between gap-2">
               <p className={kickerCls}>
-                Customers · {dayName} · {rows.length}
+                Customers · {dayName} · {searching ? `${listed.length} of ${rows.length}` : rows.length}
               </p>
               <button
                 type="button"
@@ -567,7 +825,9 @@ export default function DispatchBoard() {
               </p>
             ) : listed.length === 0 ? (
               <p className="mt-2 text-[0.7rem] text-neutral-400">
-                Every delivery {dayPhrase} has a rider.
+                {searching
+                  ? `No customer or rider ${dayPhrase} matches “${query.trim()}”.`
+                  : `Every delivery ${dayPhrase} has a rider.`}
               </p>
             ) : (
               <ul className="mt-2 space-y-1.5">
@@ -583,7 +843,7 @@ export default function DispatchBoard() {
                     >
                       <button
                         onClick={() => {
-                          setSelectedId(row.id);
+                          openCustomer(row.id);
                           if (row.coord) mapRef.current?.setView([row.coord.lat, row.coord.lng], 14);
                         }}
                         className="flex w-full cursor-pointer items-start gap-2 text-left text-[0.7rem]"
@@ -603,16 +863,17 @@ export default function DispatchBoard() {
                         </span>
                         <span
                           className={`shrink-0 text-[0.55rem] font-bold uppercase tracking-wider ${
-                            row.cook_status === "ready" || row.cook_status === "done"
-                              ? "text-green-700"
-                              : "text-neutral-400"
+                            isSentBack(row)
+                              ? "text-amber-700"
+                              : row.cook_status === "ready" || row.cook_status === "done"
+                                ? "text-green-700"
+                                : "text-neutral-400"
                           }`}
                         >
-                          {COOK_LABEL[row.cook_status] ?? row.cook_status}
+                          {isSentBack(row) ? "Sent back" : COOK_LABEL[row.cook_status] ?? row.cook_status}
                         </span>
                       </button>
-                      <label className="mt-1.5 flex items-center gap-2">
-                        <span className="sr-only">Rider for {customerName(row)}</span>
+                      <div className="mt-1.5 flex items-center gap-1.5">
                         <select
                           aria-label={`Rider for ${customerName(row)}`}
                           disabled={busy || staff.length === 0}
@@ -633,7 +894,16 @@ export default function DispatchBoard() {
                             </option>
                           ))}
                         </select>
-                      </label>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          aria-label={`Edit order for ${customerName(row)}`}
+                          onClick={() => setEditingId(row.id)}
+                          className="shrink-0 cursor-pointer border border-neutral-300 px-2.5 py-1.5 text-[0.6rem] font-bold uppercase tracking-widest text-neutral-700 transition-colors hover:border-neutral-900 hover:text-neutral-900 disabled:opacity-50"
+                        >
+                          Edit
+                        </button>
+                      </div>
                     </li>
                   );
                 })}
@@ -645,7 +915,7 @@ export default function DispatchBoard() {
           <div className="p-4">
             <div className="mb-2 flex items-center justify-between gap-2">
               <p className={kickerCls}>
-                Riders going out · {dayName} · {going.length}
+                Riders going out · {dayName} · {searching ? `${goingShown.length} of ${going.length}` : going.length}
               </p>
               <button
                 type="button"
@@ -676,9 +946,13 @@ export default function DispatchBoard() {
               <p className="text-[0.7rem] text-neutral-400">
                 No rider has a delivery {dayPhrase} yet.
               </p>
+            ) : goingShown.length === 0 ? (
+              <p className="text-[0.7rem] text-neutral-400">
+                No rider going out {dayPhrase} matches “{query.trim()}”.
+              </p>
             ) : (
               <ul className="space-y-2">
-                {going.map((run) => {
+                {goingShown.map((run) => {
                   const color = pinColor(run.stops[0]?.route?.color ?? "#737373");
                   const isFocused = focusRider === run.rider.id;
                   return (
@@ -721,11 +995,18 @@ export default function DispatchBoard() {
                       </div>
                       <ol className="mt-2 space-y-1">
                         {run.stops.map((stop, i) => (
-                          <li key={stop.id} className="flex gap-2 text-[0.65rem] text-neutral-700">
+                          <li
+                            key={stop.id}
+                            className={`flex gap-2 text-[0.65rem] ${
+                              searching && !riderMatches(run.rider) && !rowMatches(stop)
+                                ? "text-neutral-400"
+                                : "text-neutral-700"
+                            }`}
+                          >
                             <span className="w-3 shrink-0 text-right font-mono text-neutral-400">{i + 1}</span>
                             <button
                               onClick={() => {
-                                setSelectedId(stop.id);
+                                openCustomer(stop.id);
                                 if (stop.coord) mapRef.current?.setView([stop.coord.lat, stop.coord.lng], 14);
                               }}
                               className="min-w-0 flex-1 cursor-pointer text-left hover:underline"
@@ -760,15 +1041,25 @@ export default function DispatchBoard() {
               </ul>
             )}
 
-            {free.length > 0 && (
+            {freeShown.length > 0 && (
               <p className="mt-2 text-[0.65rem] text-neutral-500">
                 <span className="font-semibold text-neutral-700">Free {dayPhrase}:</span>{" "}
-                {free.map((run) => run.rider.full_name || "Rider").join(", ")}
+                {freeShown.map((run) => run.rider.full_name || "Rider").join(", ")}
               </p>
             )}
           </div>
         </div>
       </div>
+
+      {editing && (
+        <OrderEditDialog
+          key={editing.id}
+          order={editing}
+          name={customerName(editing)}
+          onClose={() => setEditingId(null)}
+          onSaved={(result) => void onEdited(customerName(editing), result)}
+        />
+      )}
     </div>
   );
 }

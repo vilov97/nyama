@@ -12,9 +12,94 @@ type Row = Record<string, unknown>;
  */
 let tables: Record<string, Row[]> = {};
 let failNextWrite: string | null = null;
+let failNextRpc: string | null = null;
+let rpcCalls: Array<{ name: string; args: Row }> = [];
+
+const SLOTS = [
+  { slot_date: "2026-11-30", window_code: "w1500", shift_code: "afternoon", starts_at: "2026-11-30T12:00:00Z",
+    ends_at: "2026-11-30T14:00:00Z", left_count: 4, available: true, reason: null },
+  { slot_date: "2026-12-01", window_code: "w1000", shift_code: "morning", starts_at: "2026-12-01T07:00:00Z",
+    ends_at: "2026-12-01T09:00:00Z", left_count: 0, available: false, reason: "full" },
+  { slot_date: "2026-12-01", window_code: "w1300", shift_code: "afternoon", starts_at: "2026-12-01T10:00:00Z",
+    ends_at: "2026-12-01T12:00:00Z", left_count: 6, available: true, reason: null },
+];
+
+/** The database functions the board calls, reduced to what the screen can observe. */
+function runRpc(name: string, args: Row): unknown {
+  if (name === "checkout_options") return { today: "2026-11-30", slots: { delivery: SLOTS, pickup: [] } };
+  const order = (tables.orders ?? []).find((o) => o.id === args.p_order);
+  if (!order) throw new Error("Order not found.");
+  if (name === "order_return_to_kitchen") {
+    const delivery = (tables.deliveries ?? []).find((d) => d.order_id === order.id);
+    const wasPickedUp = delivery?.status === "picked_up";
+    if (delivery) delivery.status = "assigned";
+    Object.assign(order, { cook_status: "preparing", status: "preparing", kitchen_return_reason: args.p_reason });
+    return { order_id: order.id, cook_status: "preparing", was_picked_up: wasPickedUp, rider_kept: !!delivery };
+  }
+  if (name === "order_edit") {
+    const p = args.p as Row;
+    const was = order.total_ksh as number;
+    const changed: string[] = [];
+    const copy = (key: string, col: string, label: string) => {
+      if (key in p) {
+        order[col] = p[key] === "" ? null : p[key];
+        changed.push(label);
+      }
+    };
+    copy("receiver", "receiver", "receiver");
+    copy("receiver_phone", "receiver_phone", "phone");
+    copy("drop_address", "drop_address", "address");
+    copy("drop_note", "drop_note", "rider note");
+    copy("kitchen_note", "kitchen_note", "kitchen note");
+    if ("drop_lat" in p) {
+      Object.assign(order, { drop_lat: p.drop_lat, drop_lng: p.drop_lng });
+      changed.push("pin");
+    }
+    if ("slot_date" in p) {
+      const slot = SLOTS.find((s) => s.slot_date === p.slot_date && s.window_code === p.window_code)!;
+      Object.assign(order, { due_from: slot.starts_at, due_by: slot.ends_at });
+      changed.push("time");
+    }
+    let back = false;
+    if ("items" in p) {
+      const list = tables.order_items ?? (tables.order_items = []);
+      (p.items as Row[]).forEach((it) => {
+        if (it.id) {
+          const line = list.find((l) => l.id === it.id)!;
+          line.qty = it.qty;
+        } else {
+          const menu = (tables.menu_items ?? []).find((m) => m.id === it.menu_item_id)!;
+          list.push({ id: `li-${list.length + 1}`, order_id: order.id, menu_item_id: menu.id, name_snapshot: menu.name,
+            unit: menu.unit, qty: it.qty, unit_price_ksh: menu.price_ksh });
+        }
+      });
+      tables.order_items = list.filter((l) => (l.qty as number) > 0);
+      order.total_ksh =
+        tables.order_items
+          .filter((l) => l.order_id === order.id)
+          .reduce((sum, l) => sum + (l.qty as number) * (l.unit_price_ksh as number), 0) +
+        (order.delivery_fee_ksh as number);
+      back = order.cook_status === "ready";
+      if (back) Object.assign(order, { cook_status: "preparing", kitchen_return_reason: "The order was changed. Check the items." });
+      changed.push("items");
+    }
+    return { order_id: order.id, changed, total_ksh: order.total_ksh, was_total_ksh: was, back_to_kitchen: back,
+      kitchen_told: back, due_from: order.due_from, due_by: order.due_by };
+  }
+  throw new Error(`unexpected rpc ${name}`);
+}
 
 function makeClient() {
   return {
+    rpc(name: string, args: Row = {}) {
+      rpcCalls.push({ name, args });
+      if (failNextRpc && name !== "checkout_options") {
+        const message = failNextRpc;
+        failNextRpc = null;
+        return Promise.resolve({ data: null, error: { message } });
+      }
+      return Promise.resolve({ data: runRpc(name, args), error: null });
+    },
     from(table: string) {
       const filters: Array<(r: Row) => boolean> = [];
       let action: "select" | "insert" | "update" | "delete" = "select";
@@ -61,7 +146,9 @@ function makeClient() {
           const gone = new Set(matching());
           tables[table] = (tables[table] ?? []).filter((r) => !gone.has(r));
         }
-        return Promise.resolve({ data: action === "select" ? matching() : null, error: null }).then(resolve);
+        // Copies, as the real client gives: a later write must not change what a screen already read.
+        const data = action === "select" ? matching().map((r) => ({ ...r })) : null;
+        return Promise.resolve({ data, error: null }).then(resolve);
       };
       return q;
     },
@@ -79,6 +166,8 @@ vi.mock("../lib/supabase", () => ({
  */
 type FakeMarker = { title: string; click: () => void };
 let pins: FakeMarker[] = [];
+/** Tap handlers of the maps on screen, newest last: the edit dialog's pin map is opened after the board's. */
+let mapTaps: Array<(e: { latlng: { lat: number; lng: number } }) => void> = [];
 
 const fakeLeaflet = () => {
   const chain = () => {
@@ -88,7 +177,16 @@ const fakeLeaflet = () => {
     return o;
   };
   return {
-    map: () => ({ panTo: () => undefined, setView: () => undefined, remove: () => undefined, invalidateSize: () => undefined }),
+    map: () => ({
+      panTo: () => undefined,
+      setView: () => undefined,
+      remove: () => undefined,
+      invalidateSize: () => undefined,
+      getBounds: () => ({ contains: () => true }),
+      on: (_evt: string, fn: (e: { latlng: { lat: number; lng: number } }) => void) => {
+        mapTaps.push(fn);
+      },
+    }),
     tileLayer: chain,
     polyline: chain,
     divIcon: (opts: unknown) => opts,
@@ -104,6 +202,7 @@ const fakeLeaflet = () => {
       const m: Record<string, unknown> = {};
       let handler: () => void = () => undefined;
       m.bindTooltip = () => m;
+      m.remove = () => undefined;
       m.on = (_evt: string, fn: () => void) => {
         handler = fn;
         return m;
@@ -135,6 +234,9 @@ const order = (o: Row): Row => ({
   cook_status: "ready",
   delivery_status: "unassigned",
   drop_address: null,
+  kitchen_note: null,
+  delivery_fee_ksh: 200,
+  kitchen_return_reason: null,
   ...o,
 });
 
@@ -160,6 +262,17 @@ const seed = (): Record<string, Row[]> => ({
     { id: "r2", name: "Westlands / Parklands", color: "#2563eb" },
   ],
   deliveries: [{ id: "dl1", order_id: "o1", rider_id: "d1", status: "assigned" }],
+  order_items: [
+    { id: "li1", order_id: "o1", menu_item_id: "m2", name_snapshot: "Beef Premium", unit: "kg", qty: 1, unit_price_ksh: 800 },
+    { id: "li2", order_id: "o2", menu_item_id: "m1", name_snapshot: "Goat Choma Cut", unit: "kg", qty: 1, unit_price_ksh: 750 },
+  ],
+  menu_items: [
+    { id: "m1", name: "Goat Choma Cut", price_ksh: 750, unit: "kg", is_available: true, sort_order: 1 },
+    { id: "m2", name: "Beef Premium", price_ksh: 800, unit: "kg", is_available: true, sort_order: 2 },
+    { id: "m3", name: "Chicken Whole", price_ksh: 600, unit: "each", is_available: true, sort_order: 3 },
+    // Off the menu: cannot be added to an order.
+    { id: "m4", name: "Pork Ribs", price_ksh: 900, unit: "kg", is_available: false, sort_order: 4 },
+  ],
   profiles: [
     { id: "c1", full_name: "Jane Wanjiku", phone: "+254700000000", drop_address: "Karen, Hardy Shops" },
     { id: "d1", full_name: "Kimani", phone: "0711000111", role: "rider", is_active: true, max_stops: 5 },
@@ -176,6 +289,9 @@ beforeEach(() => {
   vi.setSystemTime(NOW);
   tables = seed();
   failNextWrite = null;
+  failNextRpc = null;
+  rpcCalls = [];
+  mapTaps = [];
   pins = [];
   (window as unknown as { L: unknown }).L = fakeLeaflet();
 });
@@ -207,6 +323,19 @@ const tapPin = async (title: string) => {
     pins.find((p) => p.title === title)?.click();
   });
 };
+
+const search = (text: string) =>
+  fireEvent.change(screen.getByRole("searchbox", { name: "Search customers and riders" }), { target: { value: text } });
+const riderBox = (customer: string) => screen.queryByRole("combobox", { name: `Rider for ${customer}` });
+const calls = (name: string) => rpcCalls.filter((c) => c.name === name);
+const openEdit = async (customer: string) => {
+  fireEvent.click(screen.getByRole("button", { name: `Edit order for ${customer}` }));
+  const dialog = screen.getByRole("dialog", { name: `Edit order for ${customer}` });
+  await within(dialog).findByLabelText("Receiver");
+  return dialog;
+};
+const saveBtn = (dialog: HTMLElement) =>
+  within(dialog).getByRole("button", { name: /Save changes|No changes yet|Saving/ }) as HTMLButtonElement;
 
 describe("DispatchBoard: what it shows", () => {
   it("states that it is not live tracking", async () => {
@@ -416,5 +545,394 @@ describe("DispatchBoard: riders going out", () => {
       "Atieno (0722000222) · 1 stop",
       "1. 13:00–15:00 Mwangi, Ngong Rd 14, +254712000000 · collect KSh 1,200",
     ]);
+  });
+});
+
+describe("DispatchBoard: search", () => {
+  it("finds a customer by part of the name and puts the list back when cleared", async () => {
+    await renderBoard();
+    search("wanjir");
+    expect(riderBox("Wanjiru")).toBeTruthy();
+    expect(riderBox("Njoroge")).toBeNull();
+    expect(screen.getByText("1 of 2 deliveries today match.")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Clear" }));
+    expect(riderBox("Njoroge")).toBeTruthy();
+    expect(riderBox("Wanjiru")).toBeTruthy();
+  });
+
+  it("finds the customers a rider is carrying, and that rider's run, by the rider's name", async () => {
+    tables.deliveries?.push({ id: "dl2", order_id: "o2", rider_id: "d2", status: "assigned" });
+    await renderBoard();
+    expect(screen.getByText(/Riders going out · Today · 2$/)).toBeTruthy();
+
+    search("kimani");
+    // Njoroge is on Kimani's run; Wanjiru is with Atieno.
+    expect(riderBox("Njoroge")).toBeTruthy();
+    expect(riderBox("Wanjiru")).toBeNull();
+    expect(screen.getByText(/Riders going out · Today · 1 of 2/)).toBeTruthy();
+    expect(screen.queryByText("0722000222")).toBeNull();
+    expect(screen.getByText("0711000111")).toBeTruthy();
+  });
+
+  it("finds a rider with nothing to carry among the free riders", async () => {
+    await renderBoard();
+    search("atieno");
+    expect(riderBox("Njoroge")).toBeNull();
+    expect(screen.getByText(/No rider going out today matches/)).toBeTruthy();
+    expect(screen.getByText(/Free today:/).parentElement?.textContent).toContain("Atieno");
+  });
+
+  it("finds a customer by phone number however it is typed", async () => {
+    tables.orders!.find((o) => o.id === "o2")!.receiver_phone = "+254733555111";
+    await renderBoard();
+    search("0733 555");
+    expect(riderBox("Wanjiru")).toBeTruthy();
+    expect(riderBox("Njoroge")).toBeNull();
+  });
+
+  it("finds an order by the account that placed it, when someone else receives it", async () => {
+    // Both of today's orders were placed from Jane Wanjiku's account.
+    await renderBoard();
+    search("jane");
+    expect(riderBox("Njoroge")).toBeTruthy();
+    expect(riderBox("Wanjiru")).toBeTruthy();
+    search("nobody");
+    expect(riderBox("Njoroge")).toBeNull();
+  });
+
+  it("finds a customer by address", async () => {
+    await renderBoard();
+    search("karen");
+    expect(riderBox("Njoroge")).toBeTruthy();
+    expect(riderBox("Wanjiru")).toBeNull();
+  });
+
+  it("says when the match is on another day and goes there in one tap", async () => {
+    await renderBoard();
+    search("achieng");
+    expect(screen.getByText("Nothing today matches “achieng”.")).toBeTruthy();
+    expect(riderBox("Wanjiru")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Tomorrow: 1 more" }));
+    expect(await screen.findByRole("combobox", { name: "Rider for Achieng" })).toBeTruthy();
+    // The search stays on, so tomorrow's other customer is still out of the way.
+    expect(riderBox("Mwangi")).toBeNull();
+  });
+
+  it("still narrows to unassigned customers while searching", async () => {
+    await renderBoard();
+    fireEvent.click(screen.getByRole("button", { name: "Unassigned · 1" }));
+    search("njoroge");
+    expect(riderBox("Njoroge")).toBeNull();
+    expect(screen.getByText(/No customer or rider today matches/)).toBeTruthy();
+  });
+});
+
+describe("DispatchBoard: editing an order", () => {
+  it("opens the order with what it holds now and saves nothing until something changes", async () => {
+    await renderBoard();
+    const dialog = await openEdit("Wanjiru");
+
+    expect((within(dialog).getByLabelText("Receiver") as HTMLInputElement).value).toBe("Wanjiru");
+    expect((within(dialog).getByLabelText("Phone") as HTMLInputElement).value).toBe("+254712000000");
+    expect((within(dialog).getByLabelText("Address") as HTMLInputElement).value).toBe("Westlands Rd 2");
+    expect(within(dialog).getByText("Goat Choma Cut")).toBeTruthy();
+    expect(saveBtn(dialog).disabled).toBe(true);
+    expect(saveBtn(dialog).textContent).toBe("No changes yet");
+  });
+
+  it("saves a new address and receiver, sending only what changed", async () => {
+    await renderBoard();
+    const dialog = await openEdit("Wanjiru");
+    fireEvent.change(within(dialog).getByLabelText("Address"), { target: { value: "Gate B, Ngong Rd" } });
+    fireEvent.change(within(dialog).getByLabelText("Note for the rider"), { target: { value: "Call at the gate" } });
+    fireEvent.click(saveBtn(dialog));
+
+    await waitFor(() => expect(calls("order_edit")).toHaveLength(1));
+    expect(calls("order_edit")[0]?.args).toEqual({
+      p_order: "o2",
+      p: { drop_address: "Gate B, Ngong Rd", drop_note: "Call at the gate" },
+    });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(await screen.findByText("Saved Wanjiru's order: address, rider note.")).toBeTruthy();
+    expect(await screen.findByText("Gate B, Ngong Rd")).toBeTruthy();
+  });
+
+  it("changes the items: more of one, another added, and shows the new total before saving", async () => {
+    await renderBoard();
+    const dialog = await openEdit("Wanjiru");
+    expect(within(dialog).getByText("KSh 950", { selector: "span.font-bold" })).toBeTruthy();
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Add one Goat Choma Cut" }));
+    fireEvent.change(within(dialog).getByLabelText("Add an item"), { target: { value: "m3" } });
+    // 2 x 750 + 600 + 200 delivery
+    expect(within(dialog).getByText("KSh 2,300", { selector: "span.font-bold" })).toBeTruthy();
+    expect(within(dialog).getByText(/was KSh 950/)).toBeTruthy();
+
+    fireEvent.click(saveBtn(dialog));
+    await waitFor(() => expect(calls("order_edit")).toHaveLength(1));
+    expect(calls("order_edit")[0]?.args).toEqual({
+      p_order: "o2",
+      p: { items: [{ id: "li2", qty: 2 }, { menu_item_id: "m3", qty: 1 }] },
+    });
+    expect(
+      await screen.findByText("Saved Wanjiru's order: items. New total KSh 2,300 (was KSh 950).")
+    ).toBeTruthy();
+  });
+
+  it("offers only what is on the menu, and not what the order already has", async () => {
+    await renderBoard();
+    const dialog = await openEdit("Wanjiru");
+    const options = Array.from((within(dialog).getByLabelText("Add an item") as HTMLSelectElement).options).map(
+      (o) => o.textContent
+    );
+    expect(options).toEqual(["Add an item…", "Beef Premium · KSh 800", "Chicken Whole · KSh 600"]);
+  });
+
+  it("will not save an order with every item removed", async () => {
+    await renderBoard();
+    const dialog = await openEdit("Wanjiru");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Remove one Goat Choma Cut" }));
+    expect(within(dialog).getByText(/will be removed/)).toBeTruthy();
+    fireEvent.click(saveBtn(dialog));
+    expect(await within(dialog).findByText("An order needs at least one item.")).toBeTruthy();
+    expect(calls("order_edit")).toHaveLength(0);
+  });
+
+  it("refuses a phone number that is not Kenyan before asking the database", async () => {
+    await renderBoard();
+    const dialog = await openEdit("Wanjiru");
+    fireEvent.change(within(dialog).getByLabelText("Phone"), { target: { value: "12345" } });
+    fireEvent.click(saveBtn(dialog));
+    expect(await within(dialog).findByText(/Enter a Kenyan mobile number/)).toBeTruthy();
+    expect(calls("order_edit")).toHaveLength(0);
+  });
+
+  it("keeps the total of a paid order: the items cannot make it cost more", async () => {
+    await renderBoard();
+    const dialog = await openEdit("Njoroge");
+    expect(within(dialog).getByText(/This order is paid, so the total has to stay KSh 1,000/)).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Add one Beef Premium" }));
+    fireEvent.click(saveBtn(dialog));
+    expect((await within(dialog).findByRole("alert")).textContent).toMatch(
+      /This order is paid \(KSh 1,000\)\. Keep the total the same/
+    );
+    expect(calls("order_edit")).toHaveLength(0);
+  });
+
+  it("moves the delivery to another time slot, offering only open ones", async () => {
+    await renderBoard();
+    const dialog = await openEdit("Wanjiru");
+    const when = within(dialog).getByLabelText("Delivery time") as HTMLSelectElement;
+    expect(Array.from(when.options).map((o) => o.textContent)).toEqual([
+      "Keep Today 10:00 – 11:30",
+      "Today 15:00 – 17:00",
+      "Tomorrow 13:00 – 15:00",
+    ]);
+    fireEvent.change(when, { target: { value: "2026-12-01|w1300" } });
+    fireEvent.click(saveBtn(dialog));
+
+    await waitFor(() => expect(calls("order_edit")).toHaveLength(1));
+    expect(calls("order_edit")[0]?.args).toEqual({ p_order: "o2", p: { slot_date: "2026-12-01", window_code: "w1300" } });
+    // It left today's list and is under Tomorrow now.
+    await waitFor(() => expect(riderBox("Wanjiru")).toBeNull());
+    expect(tab(/^Tomorrow/).textContent).toContain("3");
+  });
+
+  it("moves the pin with a tap on the map", async () => {
+    await renderBoard();
+    const dialog = await openEdit("Wanjiru");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Move the pin" }));
+    await waitFor(() => expect(mapTaps.length).toBe(1));
+    await act(async () => {
+      mapTaps[mapTaps.length - 1]!({ latlng: { lat: -1.3, lng: 36.78 } });
+    });
+    fireEvent.click(saveBtn(dialog));
+
+    await waitFor(() => expect(calls("order_edit")).toHaveLength(1));
+    expect(calls("order_edit")[0]?.args).toEqual({ p_order: "o2", p: { drop_lat: -1.3, drop_lng: 36.78 } });
+    expect(await screen.findByText("Saved Wanjiru's order: pin.")).toBeTruthy();
+  });
+
+  it("adds a pin to an order that had none, so it appears on the map", async () => {
+    await renderBoard();
+    await showTomorrow();
+    const dialog = await openEdit("Mwangi");
+    expect(within(dialog).getByText("No pin on the map yet.")).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Add a pin" }));
+    await waitFor(() => expect(mapTaps.length).toBe(1));
+    await act(async () => {
+      mapTaps[0]!({ latlng: { lat: -1.3, lng: 36.76 } });
+    });
+    fireEvent.click(saveBtn(dialog));
+    await waitFor(() => expect(pins.map((p) => p.title)).toContain("Mwangi"));
+  });
+
+  it("fixes the time and the items once the rider has picked the order up", async () => {
+    Object.assign(tables.orders!.find((o) => o.id === "o1")!, { status: "picked_up", delivery_status: "picked_up" });
+    tables.deliveries![0]!.status = "picked_up";
+    await renderBoard();
+    const dialog = await openEdit("Njoroge");
+    expect(within(dialog).getByText(/The rider already has this order/)).toBeTruthy();
+    expect((within(dialog).getByLabelText("Delivery time") as HTMLSelectElement).disabled).toBe(true);
+    expect(within(dialog).queryByRole("button", { name: "Add one Beef Premium" })).toBeNull();
+    expect(within(dialog).queryByLabelText("Add an item")).toBeNull();
+
+    // The address can still be corrected for the rider on the road.
+    fireEvent.change(within(dialog).getByLabelText("Address"), { target: { value: "Karen Rd 11" } });
+    fireEvent.click(saveBtn(dialog));
+    await waitFor(() => expect(calls("order_edit")[0]?.args).toEqual({ p_order: "o1", p: { drop_address: "Karen Rd 11" } }));
+  });
+
+  it("says a ready order went back to the kitchen when its items change", async () => {
+    Object.assign(tables.orders!.find((o) => o.id === "o2")!, { cook_status: "ready" });
+    await renderBoard();
+    const dialog = await openEdit("Wanjiru");
+    expect(within(dialog).getByText(/If you change the items it goes back to the kitchen/)).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Add one Goat Choma Cut" }));
+    fireEvent.click(saveBtn(dialog));
+    expect(await screen.findByText(/It was ready, so it went back to the kitchen\.$/)).toBeTruthy();
+    expect(await screen.findByText("Sent back")).toBeTruthy();
+  });
+
+  it("shows the database's reason and keeps the form open when the save is refused", async () => {
+    await renderBoard();
+    const dialog = await openEdit("Wanjiru");
+    fireEvent.change(within(dialog).getByLabelText("Receiver"), { target: { value: "Mary Wambui" } });
+    failNextRpc = "This order is closed and cannot be changed.";
+    fireEvent.click(saveBtn(dialog));
+
+    expect(await within(dialog).findByText("This order is closed and cannot be changed.")).toBeTruthy();
+    expect((within(dialog).getByLabelText("Receiver") as HTMLInputElement).value).toBe("Mary Wambui");
+    expect(saveBtn(dialog).disabled).toBe(false);
+  });
+
+  it("closes without saving on Cancel", async () => {
+    await renderBoard();
+    const dialog = await openEdit("Wanjiru");
+    fireEvent.change(within(dialog).getByLabelText("Receiver"), { target: { value: "Mary Wambui" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(calls("order_edit")).toHaveLength(0);
+    expect(riderBox("Wanjiru")).toBeTruthy();
+  });
+
+  it("can be opened from a tapped pin as well", async () => {
+    await renderBoard();
+    await tapPin("Wanjiru");
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Assign Wanjiru" })).getByRole("button", { name: "Edit order" }));
+    expect(await within(screen.getByRole("dialog", { name: "Edit order for Wanjiru" })).findByLabelText("Receiver")).toBeTruthy();
+  });
+});
+
+describe("DispatchBoard: returning an order to the kitchen", () => {
+  const openSheet = async (customer: string) => {
+    await tapPin(customer);
+    return screen.getByRole("dialog", { name: `Assign ${customer}` });
+  };
+
+  it("offers it only for an order the kitchen has finished", async () => {
+    await renderBoard();
+    // Wanjiru's order is still cooking.
+    const cooking = await openSheet("Wanjiru");
+    expect(within(cooking).queryByRole("button", { name: "Return to kitchen" })).toBeNull();
+    expect(within(cooking).getByText(/it can be returned once the kitchen marks it ready/)).toBeTruthy();
+
+    const ready = await openSheet("Njoroge");
+    expect(within(ready).getByRole("button", { name: "Return to kitchen" })).toBeTruthy();
+  });
+
+  it("sends a ready order back with a reason and keeps its rider", async () => {
+    await renderBoard();
+    const sheet = await openSheet("Njoroge");
+    fireEvent.click(within(sheet).getByRole("button", { name: "Return to kitchen" }));
+    expect(within(sheet).getByText("Kimani keeps the delivery.")).toBeTruthy();
+
+    // No reason yet: nothing can be sent.
+    const send = within(sheet).getByRole("button", { name: "Send back" }) as HTMLButtonElement;
+    expect(send.disabled).toBe(true);
+    fireEvent.click(within(sheet).getByRole("button", { name: "Item missing" }));
+    expect(send.disabled).toBe(false);
+    fireEvent.click(send);
+
+    await waitFor(() => expect(calls("order_return_to_kitchen")).toHaveLength(1));
+    expect(calls("order_return_to_kitchen")[0]?.args).toEqual({ p_order: "o1", p_reason: "Item missing" });
+    expect(
+      await screen.findByText(
+        "Njoroge's order is back with the kitchen: \"Item missing\". Kimani keeps the delivery and goes once it is ready again."
+      )
+    ).toBeTruthy();
+    // Still on Kimani's run, and marked on the list.
+    expect(deliveries()[0]).toMatchObject({ order_id: "o1", rider_id: "d1", status: "assigned" });
+    expect(await screen.findByText("Sent back")).toBeTruthy();
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("takes a typed reason, trimmed", async () => {
+    await renderBoard();
+    const sheet = await openSheet("Njoroge");
+    fireEvent.click(within(sheet).getByRole("button", { name: "Return to kitchen" }));
+    fireEvent.change(within(sheet).getByLabelText(/What should the kitchen fix/), {
+      target: { value: "  Ribs missing from the pack " },
+    });
+    fireEvent.click(within(sheet).getByRole("button", { name: "Send back" }));
+    await waitFor(() =>
+      expect(calls("order_return_to_kitchen")[0]?.args).toEqual({ p_order: "o1", p_reason: "Ribs missing from the pack" })
+    );
+  });
+
+  it("says the rider has to bring it back when it was already picked up", async () => {
+    Object.assign(tables.orders!.find((o) => o.id === "o1")!, { status: "picked_up", delivery_status: "picked_up" });
+    tables.deliveries![0]!.status = "picked_up";
+    await renderBoard();
+    const sheet = await openSheet("Njoroge");
+    fireEvent.click(within(sheet).getByRole("button", { name: "Return to kitchen" }));
+    expect(within(sheet).getByText(/Kimani has already picked this up and will have to bring it back/)).toBeTruthy();
+    fireEvent.click(within(sheet).getByRole("button", { name: "Wrong item" }));
+    fireEvent.click(within(sheet).getByRole("button", { name: "Send back" }));
+    expect(await screen.findByText(/Kimani had already picked it up and has to bring it back\.$/)).toBeTruthy();
+  });
+
+  it("shows why the kitchen was asked when the customer is opened again", async () => {
+    Object.assign(tables.orders!.find((o) => o.id === "o1")!, {
+      cook_status: "preparing",
+      kitchen_return_reason: "Not packed properly",
+    });
+    await renderBoard();
+    const sheet = await openSheet("Njoroge");
+    expect(within(sheet).getByText("Kitchen was asked to fix: Not packed properly")).toBeTruthy();
+    expect(within(sheet).getByText("The kitchen is redoing this order.")).toBeTruthy();
+    expect(within(sheet).queryByRole("button", { name: "Return to kitchen" })).toBeNull();
+  });
+
+  it("shows the database's reason when the return is refused, and leaves the order alone", async () => {
+    await renderBoard();
+    const sheet = await openSheet("Njoroge");
+    fireEvent.click(within(sheet).getByRole("button", { name: "Return to kitchen" }));
+    fireEvent.click(within(sheet).getByRole("button", { name: "Gone cold" }));
+    failNextRpc = "This order is still in the kitchen.";
+    fireEvent.click(within(sheet).getByRole("button", { name: "Send back" }));
+    expect(await screen.findByText("This order is still in the kitchen.")).toBeTruthy();
+    expect(tables.orders!.find((o) => o.id === "o1")!.cook_status).toBe("ready");
+  });
+
+  it("does not carry a half-written reason over to the next customer", async () => {
+    Object.assign(tables.orders!.find((o) => o.id === "o2")!, { cook_status: "ready" });
+    await renderBoard();
+    const first = await openSheet("Njoroge");
+    fireEvent.click(within(first).getByRole("button", { name: "Return to kitchen" }));
+    fireEvent.click(within(first).getByRole("button", { name: "Wrong item" }));
+
+    const second = await openSheet("Wanjiru");
+    expect(within(second).queryByLabelText(/What should the kitchen fix/)).toBeNull();
+    fireEvent.click(within(second).getByRole("button", { name: "Return to kitchen" }));
+    expect((within(second).getByLabelText(/What should the kitchen fix/) as HTMLInputElement).value).toBe("");
+  });
+
+  it("names the choice of rider for what it is: give, or move to another", async () => {
+    await renderBoard();
+    expect(within(await openSheet("Wanjiru")).getByText("Give to a rider")).toBeTruthy();
+    expect(within(await openSheet("Njoroge")).getByText("Move to another rider")).toBeTruthy();
   });
 });

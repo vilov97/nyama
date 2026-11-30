@@ -192,3 +192,33 @@ export function runSheetText(dayLabelText: string, riders: readonly RunSheetRide
   }
   return lines.join("\n");
 }
+
+/* ----------------------------------------------------------------- search */
+
+const fold = (s: string) =>
+  s
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
+
+/**
+ * Does a row answer the search box? Every word typed has to appear somewhere
+ * in the row's fields (name, address, rider…), in any order and ignoring
+ * case. A word made of digits is matched against the digits of the fields, so
+ * "0712 345" finds +254712345… however the number was stored.
+ */
+export function matchesSearch(query: string, fields: ReadonlyArray<string | null | undefined>): boolean {
+  const words = fold(query).split(/\s+/).filter(Boolean);
+  if (words.length === 0) return true;
+  const present = fields.filter((f): f is string => !!f);
+  const text = fold(present.join(" \n "));
+  const digits = present.map((f) => f.replace(/\D/g, "")).filter((d) => d.length >= 3);
+  return words.every((word) => {
+    if (text.includes(word)) return true;
+    const num = word.replace(/[\s+\-()]/g, "");
+    if (!/^\d{2,}$/.test(num)) return false;
+    // 07… as typed on a phone is +2547… in the database.
+    const intl = num.startsWith("0") ? `254${num.slice(1)}` : null;
+    return digits.some((d) => d.includes(num) || (intl !== null && d.includes(intl)));
+  });
+}

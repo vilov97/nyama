@@ -6,6 +6,7 @@ import {
   dispatchDays,
   formatKm,
   haversineKm,
+  matchesSearch,
   pinColor,
   planningDay,
   routeDistanceKm,
@@ -216,5 +217,41 @@ describe("runSheetText (the list of riders going out)", () => {
     expect(runSheetText("Tomorrow", [{ name: "Kimani", phone: null, stops: [] }])).toBe(
       "Deliveries · Tomorrow\n\nNo rider has been given a delivery yet."
     );
+  });
+});
+
+describe("matchesSearch", () => {
+  const row = ["Wanjiru Kamau", "+254712345678", "Westlands Rd 2, Gate B", "Kimani", null, undefined];
+
+  it("matches everything when the box is empty", () => {
+    expect(matchesSearch("", row)).toBe(true);
+    expect(matchesSearch("   ", row)).toBe(true);
+  });
+
+  it("finds a customer by part of the name, in any case", () => {
+    expect(matchesSearch("wanj", row)).toBe(true);
+    expect(matchesSearch("KAMAU", row)).toBe(true);
+    expect(matchesSearch("otieno", row)).toBe(false);
+  });
+
+  it("finds a row by its rider", () => {
+    expect(matchesSearch("kimani", row)).toBe(true);
+  });
+
+  it("needs every word, in any order", () => {
+    expect(matchesSearch("westlands wanjiru", row)).toBe(true);
+    expect(matchesSearch("wanjiru karen", row)).toBe(false);
+  });
+
+  it("finds a phone number however it is typed", () => {
+    expect(matchesSearch("0712345678", row)).toBe(true);
+    expect(matchesSearch("0712 345", row)).toBe(true);
+    expect(matchesSearch("+254712", row)).toBe(true);
+    expect(matchesSearch("345678", row)).toBe(true);
+    expect(matchesSearch("0799", row)).toBe(false);
+  });
+
+  it("ignores accents", () => {
+    expect(matchesSearch("jose", ["José Mwangi"])).toBe(true);
   });
 });

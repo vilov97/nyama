@@ -11,7 +11,20 @@ const labelCls = "mb-1 block text-[0.6rem] font-bold uppercase tracking-[0.15em]
  * Drop-pin map. The customer taps where the order should arrive, or shares
  * their position once. This is a single static pin: nothing is tracked.
  */
-export default function PinMap({ pin, onChange, invalid }: { pin: Pin | null; onChange: (p: Pin) => void; invalid: boolean }) {
+export default function PinMap({
+  pin,
+  onChange,
+  invalid,
+  label = "Drop a pin where we should deliver",
+  canLocate = true,
+}: {
+  pin: Pin | null;
+  onChange: (p: Pin) => void;
+  invalid: boolean;
+  label?: string;
+  /** Off when someone else places the pin (a manager editing an order): their own position is not the customer's. */
+  canLocate?: boolean;
+}) {
   const LRef = useRef<typeof LeafletNs | null>(null);
   const markerRef = useRef<LeafletNs.Marker | null>(null);
   const onChangeRef = useRef(onChange);
@@ -70,7 +83,7 @@ export default function PinMap({ pin, onChange, invalid }: { pin: Pin | null; on
   return (
     <div>
       <div className="mb-1 flex items-center justify-between gap-2">
-        <span className={labelCls}>Drop a pin where we should deliver</span>
+        <span className={labelCls}>{label}</span>
         <span
           className={`text-[0.6rem] font-bold uppercase tracking-wider ${pin ? "text-green-700" : "text-neutral-400"}`}
         >
@@ -80,6 +93,7 @@ export default function PinMap({ pin, onChange, invalid }: { pin: Pin | null; on
       <div className={`border ${invalid ? "border-red-500" : "border-neutral-300"}`}>
         <div ref={containerRef} className="h-[260px] w-full bg-neutral-100" />
       </div>
+      {canLocate && (
       <div className="mt-2 flex flex-wrap items-center gap-3">
         <button
           type="button"
@@ -93,6 +107,7 @@ export default function PinMap({ pin, onChange, invalid }: { pin: Pin | null; on
           {note ?? "Used once to place the pin. We do not track your location."}
         </p>
       </div>
+      )}
     </div>
   );
 }
