@@ -152,7 +152,7 @@ export default function LoginPage() {
       subtitle={
         step === "mfa"
           ? "Open your authenticator app and enter the 6-digit code."
-          : "Staff and customers sign in here. Riders and managers get their accounts from an admin."
+          : "Staff and customers sign in here. Staff accounts are set up by the manager."
       }
     >
       {error && (
