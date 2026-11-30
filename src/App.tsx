@@ -5,6 +5,7 @@ import HomePage from "./pages/HomePage";
 import LoginPage from "./pages/LoginPage";
 import SignupPage from "./pages/SignupPage";
 import ForgotPasswordPage from "./pages/ForgotPasswordPage";
+import ResetPasswordPage from "./pages/ResetPasswordPage";
 import MfaEnrollPage from "./pages/MfaEnrollPage";
 import ForbiddenPage from "./pages/ForbiddenPage";
 import CustomerApp from "./pages/CustomerApp";
@@ -17,7 +18,7 @@ import AdminApp from "./pages/AdminApp";
 
 /**
  * Route map (UX layer — RLS enforces the same rules server-side, audit §5.5):
- *   /                 public homepage            /login /signup /forgot-password (public)
+ *   /                 public homepage            /login /signup /forgot-password /reset-password (public)
  *   /shop             public catalogue + cart    /checkout customer only
  *   /mfa-enroll       any signed-in user         /app customer · /ride rider
  *   /kitchen          kitchen+assistant manager+manager+admin
@@ -32,6 +33,7 @@ export default function App() {
           <Route path="/login" element={<LoginPage />} />
           <Route path="/signup" element={<SignupPage />} />
           <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+          <Route path="/reset-password" element={<ResetPasswordPage />} />
           <Route path="/403" element={<ForbiddenPage />} />
           <Route
             path="/mfa-enroll"

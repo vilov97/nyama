@@ -1,4 +1,5 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { markRecovery } from "./passwordReset";
 
 // Canonical app roles — must match the `app_role` enum in
 // docs/supabase-auth-schema.sql (audit §5.1).
@@ -37,6 +38,13 @@ export function getSupabase(): SupabaseClient {
         persistSession: true,
         detectSessionInUrl: true,
       },
+    });
+    // Supabase announces a session that came from a password-reset link once,
+    // as soon as it has used the link. Listening from the moment the client
+    // exists means the announcement cannot be missed by a page that mounts
+    // later. /reset-password reads the note this leaves.
+    client.auth.onAuthStateChange((event, session) => {
+      if (event === "PASSWORD_RECOVERY" && session) markRecovery(session.user.id);
     });
   }
   return client;

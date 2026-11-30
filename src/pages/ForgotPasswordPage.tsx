@@ -7,7 +7,8 @@ import SetupNotice from "../components/SetupNotice";
 
 /**
  * Password reset request. ALWAYS shows the same message (anti-enumeration,
- * audit §6.4). Reset links are single-use with ≤1h expiry (Supabase Auth).
+ * audit §6.4). Reset links are single-use with ≤1h expiry (Supabase Auth) and
+ * lead to /reset-password, where the new password is chosen.
  */
 export default function ForgotPasswordPage() {
   const { configured } = useAuth();
@@ -22,7 +23,8 @@ export default function ForgotPasswordPage() {
     setBusy(true);
     try {
       await getSupabase().auth.resetPasswordForEmail(email.trim(), {
-        redirectTo: `${window.location.origin}/login`,
+        // The link in the email lands on the page where the new password is chosen.
+        redirectTo: `${window.location.origin}/reset-password`,
       });
     } catch {
       // Deliberately ignored — same message either way.
@@ -42,7 +44,8 @@ export default function ForgotPasswordPage() {
         <div>
           <div className={infoBoxCls}>
             If an account exists for that email, a reset link is on its way.
-            The link expires in one hour and can only be used once.
+            The link expires in one hour and can only be used once. Open it on
+            this device, in this browser: it does not work anywhere else.
           </div>
           <Link to="/login" className={`${primaryBtnCls} block text-center no-underline`}>
             Back to sign in
