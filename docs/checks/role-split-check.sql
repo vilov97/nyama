@@ -6,13 +6,19 @@
 -- to do, and returns one row per attempt with ok = true or false.
 --
 -- Nothing is kept: every attempt runs inside a block that is rolled back.
--- It uses the accounts in docs/demo-accounts.md and whichever rider holds the
--- most deliveries. Two rider rows need a second rider holding a delivery; with
--- only one rider they say "not checked".
+-- Accounts are picked by role, so it needs at least one of each role.
 --
--- Whole file last run 2026-11-24: 48 rows, all ok (there were two riders then).
--- The demo riders were removed later that day; the rider section was run again
--- with the one rider left: 11 rows, all ok, 2 of them "not checked".
+-- How much it proves depends on what is in the database:
+--   * "other people's orders" means most when two customers have orders;
+--   * two rider rows need a second rider holding a delivery, and say
+--     "not checked" when there is none.
+--
+-- Runs:
+--   2026-11-24, with the test accounts (two customers with orders, two riders):
+--     48 rows, all ok.
+--   2026-11-24, after the demo riders and test customers were removed (one
+--     customer with one order, one rider with no delivery): 48 rows, all ok,
+--     2 of them "not checked".
 -- See docs/role-split.md.
 
 create or replace function pg_temp.split_check() returns table(who text, rule text, got text, want text, ok boolean)
@@ -20,17 +26,27 @@ language plpgsql as $f$
 declare
   res jsonb := '[]'::jsonb;
   cust_a uuid; noclaim uuid; rider1 uuid; rider2 uuid;
-  kitchen uuid := 'b14f3376-597d-4b1c-9afa-11e55252d985'; mgr uuid := '66fd3090-95e1-4454-bee4-d7b9afd4235d'; adm uuid := '1bd3d015-9838-4d77-9cbe-faf17c2f97d0'; asst uuid;
+  kitchen uuid; mgr uuid; adm uuid; asst uuid;
   all_orders bigint; a_orders bigint; a_items bigint; nc_orders bigint; all_profiles bigint; r1_deliv bigint; other_deliv uuid; own_deliv uuid; a_order uuid; item uuid;
   n bigint; m bigint; msg text; t text;
 begin
-  select id into cust_a from auth.users where email = 'rbac-customer-a@kwamaiko.test';
-  select id into noclaim from auth.users where email = 'customer-without-role@example.test';
-  select id into asst from auth.users where email = 'assistant-manager@example.test';
+  -- Accounts are picked by role, never by name: the customer with the most
+  -- orders, a customer whose token carries no role, and one of each staff role.
+  select p.id into cust_a from public.profiles p where p.role = 'customer'
+   order by (select count(*) from public.orders o where o.customer_id = p.id) desc, p.id limit 1;
+  select u.id into noclaim from auth.users u join public.profiles p on p.id = u.id
+   where p.role = 'customer' and coalesce(u.raw_app_meta_data->>'user_role', '') = '' order by u.id limit 1;
+  select p.id into kitchen from public.profiles p where p.role = 'kitchen' and p.is_active order by p.id limit 1;
+  select p.id into asst from public.profiles p where p.role = 'assistant_manager' and p.is_active order by p.id limit 1;
+  select p.id into mgr from public.profiles p where p.role = 'manager' and p.is_active order by p.id limit 1;
+  select p.id into adm from public.profiles p where p.role = 'admin' and p.is_active order by p.id limit 1;
   -- The rider with the most deliveries in hand, and any second rider.
   select p.id into rider1 from public.profiles p where p.role = 'rider' and p.is_active
    order by (select count(*) from public.deliveries d where d.rider_id = p.id) desc, p.id limit 1;
   select p.id into rider2 from public.profiles p where p.role = 'rider' and p.id <> rider1 order by p.id limit 1;
+  if cust_a is null or noclaim is null or kitchen is null or asst is null or mgr is null or adm is null or rider1 is null then
+    raise exception 'this check needs at least one customer, one customer without a role in the token, and one active rider, kitchen, assistant manager, manager and admin';
+  end if;
   select count(*) into all_orders from public.orders;
   select count(*) into a_orders from public.orders where customer_id = cust_a;
   select count(*) into nc_orders from public.orders where customer_id = noclaim;

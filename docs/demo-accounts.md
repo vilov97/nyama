@@ -1,14 +1,12 @@
 # Demo accounts
 
-Three logins for trying the system by hand. They are separate from the
-`rbac-*` fixtures, which exist for access-control checks. There is no demo
-rider any more (removed 2026-11-24, see below): to try the rider's screen,
-register a rider under `/manager` → Staff.
-Passwords are not kept in this repo.
+Two logins for trying the staff screens by hand. Passwords are not kept in
+this repo. There is no demo customer and no demo rider any more (removed
+2026-11-24, see below): sign up in the shop to try it as a customer, and
+register a rider under `/manager` → Staff to try the rider's screen.
 
 | Role | Email | Lands on | Notes |
 |---|---|---|---|
-| Customer | `demo-customer@kwamaiko.test` | `/app` (or `/checkout` with a full cart) | No order history |
 | Kitchen | `demo-kitchen@kwamaiko.test` | `/kitchen` | Rostered on all three shifts, every day |
 | Manager | `demo-manager@kwamaiko.test` | `/manager` | Rostered on all shifts; **skips the authenticator** (`mfa_exempt`) |
 
@@ -17,7 +15,7 @@ authenticator code.
 
 ## A full pass through the system
 
-1. **Customer** - `/shop`, add cuts, Checkout, choose Delivery, drop a pin, place the order.
+1. **Customer** - sign up, then `/shop`, add cuts, Checkout, choose Delivery, drop a pin, place the order.
 2. **Kitchen** - `/kitchen`: move the order on from the Cook now tab until it is ready.
 3. **Manager** - `/manager`: tap the customer's pin (or find them in the customers list) and pick a rider.
 4. **Rider** - a rider registered in the app signs in at `/staff/login`; `/ride`: Picked up, then Delivered.
@@ -26,8 +24,8 @@ authenticator code.
 For pickup, choose Pickup at checkout. No rider is involved: the kitchen marks
 it ready and then hands it over, and the order shows as collected.
 
-Both passes were run over real HTTP on 2026-11-29, with the demo rider that
-existed then
+Both passes were run over real HTTP on 2026-11-29, with the demo customer and
+demo rider that existed then
 (every step 200/201; a forged `total_ksh` of 1 was priced at 2,500 and 2,300).
 The two test orders were deleted afterwards. The pages themselves were not
 clicked through in a browser during that run.
@@ -54,6 +52,26 @@ dispatch board (the same as Dispatch → Remove this order). The audit log keeps
 its earlier rows about both accounts and has one `staff.removed` row for each.
 This cannot be undone; a new rider is registered under `/manager` → Staff.
 
+## Test customers removed
+
+`rbac-customer-a@kwamaiko.test`, `rbac-customer-b@kwamaiko.test` and
+`demo-customer@kwamaiko.test` were deleted on 2026-11-24 at the owner's
+request, together with their 11 test orders (27 order lines, 5 deliveries,
+KSh 7,500 of it marked paid). Stock was not affected: none of those orders had
+moved stock.
+
+A copy of the removed rows is kept in `archive.removed_records`, batch
+`test-customers-2026-11-24` (`docs/archive-schema.sql`). The app cannot reach
+that table. The sign-ins themselves are gone and cannot be brought back; the
+orders could be, by hand. To throw the copy away:
+
+```sql
+delete from archive.removed_records where batch = 'test-customers-2026-11-24';
+```
+
+Still present from the access-control fixtures: `rbac-kitchen@kwamaiko.test`
+(active) and `rbac-manager@kwamaiko.test` (switched off).
+
 ## Removing them
 
 ```sql
@@ -62,7 +80,7 @@ update auth.users
    set raw_app_meta_data = raw_app_meta_data - 'mfa_exempt'
  where email = 'demo-manager@kwamaiko.test';
 
--- Or remove the remaining demo accounts (delete their orders first, if any)
+-- Or remove the remaining demo accounts
 delete from public.staff_shifts
  where profile_id in (select id from auth.users where email like 'demo-%@kwamaiko.test');
 delete from auth.users where email like 'demo-%@kwamaiko.test';
