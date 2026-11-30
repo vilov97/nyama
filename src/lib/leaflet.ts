@@ -5,11 +5,11 @@ import { TILES } from "./tiles";
 /**
  * Loads Leaflet from a CDN at runtime instead of bundling it.
  *
- * Reason: our CSP is strict (`script-src 'self'`, `style-src 'self' + fonts`).
- * An npm-bundled Leaflet injects its own <style> tags and marker images, which
- * the CSP would block. Loading the prebuilt CDN assets keeps Leaflet entirely
- * out of the app bundle and lets the vendored CSS/JS load as first-party URLs
- * we whitelist explicitly.
+ * Reason: our CSP is strict (`script-src 'self'`, `style-src 'self' + fonts`,
+ * no inline styles). Loading the prebuilt CDN assets keeps Leaflet out of the
+ * app bundle and lets its CSS and JS load from one host we allow explicitly.
+ * Markers are drawn by `pinIcon` and `depotIcon` below; see `styled` for the
+ * rule the policy puts on them.
  */
 const LEAFLET_VERSION = "1.9.4";
 const CSS_URL = `https://unpkg.com/leaflet@${LEAFLET_VERSION}/dist/leaflet.css`;
@@ -68,28 +68,54 @@ export function withAlpha(hex: string, alpha: number): string {
 }
 
 /**
- * DivIcon marker: a numbered teardrop pin in the route colour, which is far
- * cheaper than shipping image sprites and never blocked by CSP.
+ * Builds an element and styles it through the style object.
+ *
+ * The site's Content-Security-Policy has no 'unsafe-inline' in style-src, so a
+ * `style="..."` attribute inside an HTML string is thrown away by the browser:
+ * the marker stays on the map with no shape and no colour. Styles set from
+ * script on `element.style` are allowed. Never pass Leaflet an HTML string
+ * that carries a style attribute.
+ */
+function styled(tag: "div" | "span", css: Partial<CSSStyleDeclaration>, text?: string) {
+  const el = document.createElement(tag);
+  Object.assign(el.style, css);
+  if (text !== undefined) el.textContent = text;
+  return el;
+}
+
+/**
+ * DivIcon marker: a teardrop pin in the route colour, which is far cheaper
+ * than shipping image sprites.
  */
 export function pinIcon(L: typeof LeafletNs, color: string, label: string, emphasised: boolean) {
   const size = emphasised ? 34 : 28;
-  const html = `
-    <div style="
-      width:${size}px;height:${size}px;border-radius:50% 50% 50% 0;
-      transform:rotate(-45deg);
-      background:${color};
-      border:${emphasised ? 3 : 2}px solid #fff;
-      box-shadow:0 2px 6px rgba(0,0,0,.35);
-      display:flex;align-items:center;justify-content:center;
-    ">
-      <span style="
-        transform:rotate(45deg);
-        font:700 ${size * 0.4}px/1 ui-sans-serif,system-ui,sans-serif;
-        color:#fff;text-shadow:0 1px 1px rgba(0,0,0,.3);
-      ">${label}</span>
-    </div>`;
+  const drop = styled("div", {
+    width: `${size}px`,
+    height: `${size}px`,
+    boxSizing: "border-box",
+    borderRadius: "50% 50% 50% 0",
+    transform: "rotate(-45deg)",
+    background: color,
+    border: `${emphasised ? 3 : 2}px solid #fff`,
+    boxShadow: "0 2px 6px rgba(0,0,0,.35)",
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "center",
+  });
+  drop.appendChild(
+    styled(
+      "span",
+      {
+        transform: "rotate(45deg)",
+        font: `700 ${size * 0.4}px/1 ui-sans-serif,system-ui,sans-serif`,
+        color: "#fff",
+        textShadow: "0 1px 1px rgba(0,0,0,.3)",
+      },
+      label
+    )
+  );
   return L.divIcon({
-    html,
+    html: drop,
     className: "kwamaiko-pin",
     iconSize: [size, size],
     iconAnchor: [size / 2, size],
@@ -99,13 +125,25 @@ export function pinIcon(L: typeof LeafletNs, color: string, label: string, empha
 
 /** Small square badge used for the depot marker. */
 export function depotIcon(L: typeof LeafletNs) {
+  const badge = styled(
+    "div",
+    {
+      width: "26px",
+      height: "26px",
+      boxSizing: "border-box",
+      background: "#111",
+      border: "3px solid #ffe500",
+      display: "flex",
+      alignItems: "center",
+      justifyContent: "center",
+      font: "700 13px/1 ui-sans-serif,system-ui,sans-serif",
+      color: "#ffe500",
+      boxShadow: "0 2px 6px rgba(0,0,0,.35)",
+    },
+    "K"
+  );
   return L.divIcon({
-    html: `<div style="
-      width:26px;height:26px;background:#111;border:3px solid #ffe500;
-      display:flex;align-items:center;justify-content:center;
-      font:700 13px/1 ui-sans-serif,system-ui,sans-serif;color:#ffe500;
-      box-shadow:0 2px 6px rgba(0,0,0,.35);
-    ">K</div>`,
+    html: badge,
     className: "kwamaiko-depot",
     iconSize: [26, 26],
     iconAnchor: [13, 13],

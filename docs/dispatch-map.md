@@ -165,6 +165,25 @@ CSP forbids inline `<style>`/`<script>`. `vercel.json` therefore allows
 `https://unpkg.com` in `script-src` and `style-src`, and `img-src` includes
 `blob:`. Pins are CSS-drawn `divIcon`s, so no marker images need whitelisting.
 
+**No `style="..."` in HTML strings.** `style-src` has no `'unsafe-inline'`, so
+the browser throws away a style attribute that arrives inside an HTML string
+(`innerHTML`, which is what Leaflet does with `divIcon({ html: "<div style=…>" })`).
+The marker is still placed, but with no size, shape or colour: all that shows
+is a bare `+`, `•` or `K` in small black text. This shipped once and made every
+customer pin and the butchery marker look missing on the live site, on the
+dispatch board and on the checkout and edit-order pin pickers.
+
+Styles set from script (`element.style.width = …`, which is also what React's
+`style={{…}}` does) are allowed. `pinIcon` and `depotIcon` in
+`src/lib/leaflet.ts` therefore build an element and pass that to `divIcon`.
+`src/lib/leaflet.test.ts` checks this and fails if a `style="` string appears
+anywhere in `src`.
+
+The test suite cannot see this fault by itself: jsdom does not apply the
+policy, and `npm run dev` sends no policy at all. After changing anything drawn
+on a map, look at the deployed site, or serve `dist` with the header from
+`vercel.json`.
+
 ### Map tiles
 
 Both maps (the dispatch board and the checkout pin picker) take their background
