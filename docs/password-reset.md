@@ -7,11 +7,11 @@ Manager → Staff; that is `staff_reset_password`, see `docs/manager-ops.md`.)
 ## The steps
 
 1. **Sign in → "Forgot password?"** (`/forgot-password`,
-   `src/pages/ForgotPasswordPage.tsx`). The person types their email. The page
+   `src/account/ForgotPasswordPage.tsx`). The person types their email. The page
    always shows the same message, whether or not the account exists.
 2. Supabase sends the email "Reset your password". The link works **once**, for
    **one hour**.
-3. The link opens **`/reset-password`** (`src/pages/ResetPasswordPage.tsx`).
+3. The link opens **`/reset-password`** (`src/account/ResetPasswordPage.tsx`).
    The person types the new password twice (8 characters or more).
 4. An account that has an **authenticator app** must also enter its 6-digit
    code. Supabase refuses a password change on such an account without it, so
@@ -72,8 +72,8 @@ This is not done yet; the template cannot be changed through the connector.
 
 - `src/lib/passwordReset.test.ts`: reading the link, password rules, naming
   Supabase's refusals.
-- `src/pages/ResetPasswordPage.test.tsx`: every state of the page against a
+- `src/account/ResetPasswordPage.test.tsx`: every state of the page against a
   stand-in client, with the real `AuthProvider`.
-- `src/pages/resetLink.test.tsx`: the **real** Supabase client with only the
+- `src/account/resetLink.test.tsx`: the **real** Supabase client with only the
   network replaced: an accepted link, a spent code, another browser, another
   browser where a colleague is signed in.

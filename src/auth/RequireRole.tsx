@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { Navigate, useLocation } from "react-router-dom";
 import type { AppRole } from "../lib/supabase";
 import { useAuth } from "./AuthProvider";
-import { canAccess } from "./roles";
+import { canAccess, loginPathFor } from "./roles";
 
 /** Any authenticated user. Redirects to /login otherwise (audit T-SEC-01). */
 export function RequireAuth({ children }: { children: ReactNode }) {
@@ -18,15 +18,19 @@ export function RequireAuth({ children }: { children: ReactNode }) {
 type RequireRoleProps = { allow: readonly AppRole[]; children: ReactNode };
 
 /**
- * Role-gated route. Redirects unauthenticated users to /login, staff without
- * MFA to /mfa-enroll, and wrong-role users to /403.
+ * Role-gated route. A signed-out visitor goes to the sign-in page for that
+ * area (customers' or staff's) and comes back here afterwards; staff without
+ * MFA go to /mfa-enroll, and wrong-role users to /403.
  * UX-ONLY — RLS enforces the same rules server-side (audit §5.5).
  */
 export function RequireRole({ allow, children }: RequireRoleProps) {
   const { configured, user, role, mfaRequired, mfaStepUpRequired, loading, roleResolving } =
     useAuth();
+  const loc = useLocation();
   if (loading) return <AuthLoading />;
-  if (!configured || !user) return <Navigate to="/login" replace />;
+  if (!configured || !user) {
+    return <Navigate to={loginPathFor(allow)} state={{ from: loc.pathname + loc.search }} replace />;
+  }
   // Signed in, role still being looked up: wait. Deciding now would send a
   // legitimate user to /403 for the few hundred milliseconds the lookup takes.
   if (roleResolving) return <AuthLoading />;

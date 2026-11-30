@@ -4,7 +4,7 @@ import { errorText } from "../lib/errors";
 import { useAuth } from "../auth/AuthProvider";
 import PortalShell, { Card, Empty, portalErrorCls, smallBtnCls } from "../auth/PortalShell";
 import { dueLabel, isDueToday } from "../lib/checkout";
-import { HomeContent } from "./HomePage";
+import { HomeContent } from "../shop/HomePage";
 
 type Run = {
   delivery_id: string;

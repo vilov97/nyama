@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import type { User } from "@supabase/supabase-js";
 import { getSupabase, type AppRole } from "../lib/supabase";
 import { useAuth } from "../auth/AuthProvider";
@@ -11,7 +11,7 @@ import AuthLayout, {
   primaryBtnCls,
 } from "../auth/AuthLayout";
 import PasswordInput from "../auth/PasswordInput";
-import { homeForRole } from "../auth/roles";
+import { CUSTOMER_LOGIN, afterSignIn } from "../auth/roles";
 import { cart } from "../lib/cart";
 import SetupNotice from "../components/SetupNotice";
 import { authErrorDetail, describeAuthError } from "../lib/authErrors";
@@ -21,11 +21,20 @@ import { authErrorDetail, describeAuthError } from "../lib/authErrors";
  * verified factor. All failures show GENERIC messages (anti-enumeration,
  * audit §6.4). Staff without MFA are forced through /mfa-enroll by
  * RequireRole after login.
+ *
+ * There are two doors onto the same form. `/login` is the customers' one,
+ * reached from the shop and from checkout. `/staff/login` (`staff`) is for
+ * riders, kitchen and managers, and is not linked from the shop. Either door
+ * accepts any account and sends the person where their role belongs, so
+ * nobody is locked out by using the wrong one. A guard that turned someone
+ * away passes `state.from`, and they are taken back there once signed in.
  */
-export default function LoginPage() {
+export default function LoginPage({ staff = false }: { staff?: boolean }) {
   const { configured, refreshProfile, user: sessionUser, role: sessionRole, loading, roleResolving } =
     useAuth();
   const navigate = useNavigate();
+  const from = (useLocation().state as { from?: unknown } | null)?.from;
+  const cameFrom = typeof from === "string" ? from : null;
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -45,10 +54,8 @@ export default function LoginPage() {
   useEffect(() => {
     if (submitted.current) return;
     if (loading || roleResolving || !sessionUser || !sessionRole) return;
-    const next =
-      sessionRole === "customer" && cart.get().length > 0 ? "/checkout" : homeForRole(sessionRole);
-    navigate(next, { replace: true });
-  }, [loading, roleResolving, sessionUser, sessionRole, navigate]);
+    navigate(afterSignIn(sessionRole, cameFrom, cart.get().length > 0), { replace: true });
+  }, [loading, roleResolving, sessionUser, sessionRole, navigate, cameFrom]);
 
   if (!configured) return <SetupNotice />;
 
@@ -74,9 +81,9 @@ export default function LoginPage() {
     }
 
     await refreshProfile();
-    // A customer who signed in on the way to paying goes back to checkout.
-    const next = role === "customer" && cart.get().length > 0 ? "/checkout" : homeForRole(role);
-    navigate(next, { replace: true });
+    // Back to the page that asked for the sign-in when this role may open it;
+    // a customer on the way to paying goes to checkout; otherwise their own page.
+    navigate(afterSignIn(role, cameFrom, cart.get().length > 0), { replace: true });
   };
 
   const handleCredentials = async (e: FormEvent) => {
@@ -147,12 +154,16 @@ export default function LoginPage() {
 
   return (
     <AuthLayout
-      kicker="Team & customer access"
-      title={step === "mfa" ? "Enter your code" : "Sign in"}
+      kicker={staff ? "Staff access" : "Your account"}
+      title={step === "mfa" ? "Enter your code" : staff ? "Staff sign in" : "Sign in"}
       subtitle={
         step === "mfa"
           ? "Open your authenticator app and enter the 6-digit code."
-          : "Staff and customers sign in here. Staff accounts are set up by the manager."
+          : staff
+            ? "For riders, kitchen and managers. Staff accounts are set up by the manager."
+            : cameFrom === "/checkout"
+              ? "Sign in to finish your order. Your basket is kept."
+              : "Sign in to pay for an order and to see your orders."
       }
     >
       {error && (
@@ -194,9 +205,15 @@ export default function LoginPage() {
             <Link to="/forgot-password" className="text-neutral-500 underline hover:text-neutral-900">
               Forgot password?
             </Link>
-            <Link to="/signup" className="text-neutral-500 underline hover:text-neutral-900">
-              New customer? Sign up
-            </Link>
+            {staff ? (
+              <Link to={CUSTOMER_LOGIN} className="text-neutral-500 underline hover:text-neutral-900">
+                Customer? Sign in here
+              </Link>
+            ) : (
+              <Link to="/signup" className="text-neutral-500 underline hover:text-neutral-900">
+                New customer? Sign up
+              </Link>
+            )}
           </div>
         </form>
       ) : (

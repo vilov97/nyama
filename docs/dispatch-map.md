@@ -72,7 +72,7 @@ Eastlands/Embakasi, CBD/Industrial Area, Kikuyu/Ngong.
 
 ## Assigning without overloading
 
-`assign()` in `src/pages/DispatchBoard.tsx`:
+`assign()` in `src/admin/DispatchBoard.tsx`:
 
 - **Assign** → insert a `deliveries` row; **reassign** → update its `rider_id`.
   The `sync_delivery_status` trigger moves the order, the board does not.
@@ -98,7 +98,7 @@ typed (`0712 345` finds `+254712345…`). `matchesSearch` in `src/lib/dispatch.t
 
 ## Editing an order
 
-`OrderEditDialog` (`src/pages/manager/OrderEditDialog.tsx`) saves through
+`OrderEditDialog` (`src/admin/manager/OrderEditDialog.tsx`) saves through
 `order_edit(p_order, p)`; `p` holds only the keys that changed
 (`buildOrderEdit` in `src/lib/orderEdit.ts`). Assistant manager, manager and
 admin. Every save writes an `order.edited` row to `audit_logs` with what
@@ -248,7 +248,7 @@ the CSP — that is the tighter configuration and worth doing before production.
 `src/lib/dispatch.test.ts`: distance, stop ordering, capacity, planning days
 (Nairobi calendar, overdue orders, later days) and the run-sheet text.
 
-`src/pages/DispatchBoard.test.tsx`: the board against a stand-in database that
+`src/admin/DispatchBoard.test.tsx`: the board against a stand-in database that
 keeps writes and a stand-in map whose pins can be tapped: day tabs, assigning
 from a pin and from the list, tomorrow's orders assigned today, reassigning,
 taking off a run, the overload question, refused writes, and the riders list;
@@ -257,7 +257,7 @@ day; editing (details, items, time, pin, paid and picked-up orders, refusals);
 returning to the kitchen.
 
 `src/lib/orderEdit.test.ts`: which fields count as changed, totals, and the
-reasons a change cannot be saved. `src/pages/KitchenApp.test.tsx`: the
+reasons a change cannot be saved. `src/kitchen/KitchenApp.test.tsx`: the
 manager's reason on the kitchen card.
 
 Run everything with `npm test`.

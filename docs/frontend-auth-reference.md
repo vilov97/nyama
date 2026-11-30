@@ -4,6 +4,10 @@ Companion to `docs/AUTH_RBAC_SECURITY_AUDIT.md` (§5–§7) and `docs/supabase-a
 Target stack: the repo's existing React 19 + Vite + Tailwind SPA, Supabase Auth (Path 1, audit §6.3).
 All UI guards below are **UX only** — Postgres RLS is the real enforcement (§5.5).
 
+> **This is the original starter, kept for reference.** The app has moved on:
+> the folders, addresses and the two sign-in pages are described in
+> `docs/role-split.md`, and password reset in `docs/password-reset.md`.
+
 > Install: `npm i @supabase/supabase-js react-router-dom`
 > Env: copy `.env.example` (below) to `.env`. The `VITE_SUPABASE_ANON_KEY` is
 > public-by-design; the **service-role key must never appear in this repo**.

@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useAuth } from "./AuthProvider";
-import { ROLE_LABEL } from "./roles";
+import { ROLE_LABEL, loginPathForRole } from "./roles";
 
 /** Shared header + layout for the four role portals. */
 export default function PortalShell({
@@ -17,8 +17,11 @@ export default function PortalShell({
   const navigate = useNavigate();
 
   const handleSignOut = async () => {
+    // Staff go back to the staff door, customers to theirs. Read the role
+    // first: it is gone once the session is.
+    const door = loginPathForRole(role);
     await signOutEverywhere();
-    navigate("/login", { replace: true });
+    navigate(door, { replace: true });
   };
 
   return (

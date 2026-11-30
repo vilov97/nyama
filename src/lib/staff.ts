@@ -85,7 +85,7 @@ export function welcomeText(args: {
 }): string {
   return [
     `Hello ${args.name}, your Kwa Maiko staff account is ready.`,
-    `Sign in at ${args.siteUrl}/login`,
+    `Sign in at ${args.siteUrl}/staff/login`,
     `Email: ${args.email}`,
     `Password: ${args.password}`,
   ].join("\n");

@@ -101,7 +101,7 @@ describe("welcomeText", () => {
       password: "abc-DEF_123x",
       siteUrl: "https://shop.example",
     });
-    expect(text).toContain("https://shop.example/login");
+    expect(text).toContain("https://shop.example/staff/login");
     expect(text).toContain("Email: peter@example.com");
     expect(text).toContain("Password: abc-DEF_123x");
   });

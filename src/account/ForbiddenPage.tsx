@@ -1,7 +1,7 @@
 import { Link, useNavigate } from "react-router-dom";
 import { useAuth } from "../auth/AuthProvider";
 import AuthLayout from "../auth/AuthLayout";
-import { ROLE_LABEL, homeForRole } from "../auth/roles";
+import { ROLE_LABEL, homeForRole, loginPathForRole } from "../auth/roles";
 
 /** 403 — reached when a signed-in user opens a portal outside their role. */
 export default function ForbiddenPage() {
@@ -9,8 +9,11 @@ export default function ForbiddenPage() {
   const navigate = useNavigate();
 
   const handleSignOut = async () => {
+    // Staff go back to the staff door, customers to theirs. Read the role
+    // first: it is gone once the session is.
+    const door = loginPathForRole(role);
     await signOutEverywhere();
-    navigate("/login", { replace: true });
+    navigate(door, { replace: true });
   };
 
   return (

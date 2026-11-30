@@ -83,3 +83,64 @@ export function canPlaceStaffOrders(role: AppRole | null | undefined): boolean {
 
 /** Where a manager or assistant manager places an order for a member of staff. */
 export const STAFF_ORDER_PATH = "/manager?tab=staff-order";
+
+/** The two sign-in pages. Customers are never shown the staff one. */
+export const CUSTOMER_LOGIN = "/login";
+export const STAFF_LOGIN = "/staff/login";
+
+const STAFF_FLOOR: readonly AppRole[] = ["kitchen", "assistant_manager", "manager", "admin"];
+
+/**
+ * Who may open each signed-in area. One list for the router's guards and for
+ * the sign-in pages, so "where do I send this person" and "may they be there"
+ * cannot drift apart. UX only: the database decides what each role can read
+ * and change (RLS and the *_actor_role checks in the functions).
+ */
+export const ROUTE_ACCESS = {
+  "/checkout": ["customer"],
+  "/app": ["customer"],
+  "/ride": ["rider"],
+  "/kitchen": STAFF_FLOOR,
+  "/manager": ["assistant_manager", "manager", "admin"],
+  "/admin": ["admin"],
+} as const satisfies Record<string, readonly AppRole[]>;
+
+export type GuardedPath = keyof typeof ROUTE_ACCESS;
+
+/** The guarded area a path belongs to ("/manager?tab=inventory" → "/manager"), if any. */
+export function guardedArea(path: string): GuardedPath | null {
+  // Only paths inside this site: never "//other.example" or a full address.
+  if (!path.startsWith("/") || path.startsWith("//")) return null;
+  const pathname = path.split(/[?#]/)[0] ?? "";
+  const areas = Object.keys(ROUTE_ACCESS) as GuardedPath[];
+  return areas.find((area) => pathname === area || pathname.startsWith(`${area}/`)) ?? null;
+}
+
+/** Which sign-in page a signed-out visitor to an area is sent to. */
+export function loginPathFor(allow: readonly AppRole[]): string {
+  return allow.includes("customer") ? CUSTOMER_LOGIN : STAFF_LOGIN;
+}
+
+/** Where someone goes after signing out: staff back to the staff door, customers to theirs. */
+export function loginPathForRole(role: AppRole | null | undefined): string {
+  return isStaffRole(role) ? STAFF_LOGIN : CUSTOMER_LOGIN;
+}
+
+/**
+ * Where to send someone who has just signed in.
+ *
+ * `from` is the page a guard turned them away from. It is honoured only when
+ * it is one of this site's guarded areas and their role may open it; a
+ * customer who signed in on the way to paying goes back to checkout; everyone
+ * else lands on their own page. Nobody is sent to a page that would refuse them.
+ */
+export function afterSignIn(
+  role: AppRole | null | undefined,
+  from: string | null | undefined,
+  hasBasket: boolean
+): string {
+  const area = from ? guardedArea(from) : null;
+  if (from && area && canAccess(role, ROUTE_ACCESS[area])) return from;
+  if (role === "customer" && hasBasket) return "/checkout";
+  return homeForRole(role);
+}

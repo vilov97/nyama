@@ -4,7 +4,6 @@ import Hero from "../components/Hero";
 import HowItWorks from "../components/HowItWorks";
 import MenuPreview from "../components/MenuPreview";
 import HoursAbout from "../components/HoursAbout";
-import Portals from "../components/Portals";
 import Footer from "../components/Footer";
 
 /**
@@ -21,7 +20,6 @@ export function HomeContent({ notice }: { notice?: ReactNode }) {
         <HowItWorks />
         <MenuPreview />
         <HoursAbout />
-        <Portals />
       </main>
       <Footer />
     </div>

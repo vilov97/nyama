@@ -52,4 +52,4 @@ just done.
 ## Tests
 
 `src/lib/autoRefresh.test.tsx`, and the sections "keeping itself up to date" in
-`src/pages/KitchenApp.test.tsx` and `src/pages/DispatchBoard.test.tsx`.
+`src/kitchen/KitchenApp.test.tsx` and `src/admin/DispatchBoard.test.tsx`.

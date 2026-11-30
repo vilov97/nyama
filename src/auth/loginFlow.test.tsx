@@ -2,7 +2,7 @@
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 
 /**
  * Signing in, with the real AuthProvider, RequireRole and LoginPage wired
@@ -24,6 +24,7 @@ const accounts: Record<string, { id: string; password: string; role: string; met
   "demo-manager@kwamaiko.test": { id: "u-manager", password: "pw-manager", role: "manager", meta: { mfa_exempt: true } },
   "real-manager@kwamaiko.test": { id: "u-manager-2", password: "pw-manager-2", role: "manager" },
   "assistant@kwamaiko.test": { id: "u-assistant", password: "pw-assistant", role: "assistant_manager" },
+  "demo-rider@kwamaiko.test": { id: "u-rider", password: "pw-rider", role: "rider" },
 };
 
 const fake = {
@@ -111,8 +112,9 @@ vi.mock("../lib/supabase", () => ({
 
 import { AuthProvider } from "./AuthProvider";
 import { RequireRole } from "./RequireRole";
-import LoginPage from "../pages/LoginPage";
-import ForbiddenPage from "../pages/ForbiddenPage";
+import LoginPage from "../account/LoginPage";
+import ForbiddenPage from "../account/ForbiddenPage";
+import PortalShell from "./PortalShell";
 import Navbar from "../components/Navbar";
 import { cart } from "../lib/cart";
 import type { MenuItem } from "../lib/basket";
@@ -137,6 +139,12 @@ function Checkout() {
   );
 }
 
+/** The manager page, saying which tab the address asked for. */
+function ManagerStub() {
+  const { search } = useLocation();
+  return <p>manager page{search}</p>;
+}
+
 const renderAt = (path: string) =>
   render(
     <MemoryRouter initialEntries={[path]}>
@@ -144,12 +152,14 @@ const renderAt = (path: string) =>
         <Routes>
           <Route path="/" element={<Navbar />} />
           <Route path="/login" element={<LoginPage />} />
+          <Route path="/staff/login" element={<LoginPage staff />} />
           <Route path="/403" element={<ForbiddenPage />} />
           <Route path="/mfa-enroll" element={<p>authenticator page</p>} />
           <Route path="/checkout" element={<RequireRole allow={["customer"]}><Checkout /></RequireRole>} />
           <Route path="/app" element={<RequireRole allow={["customer"]}><p>my orders page</p></RequireRole>} />
           <Route path="/kitchen" element={<RequireRole allow={["kitchen", "manager", "admin"]}><p>kitchen page</p></RequireRole>} />
-          <Route path="/manager" element={<RequireRole allow={["assistant_manager", "manager", "admin"]}><p>manager page</p></RequireRole>} />
+          <Route path="/manager" element={<RequireRole allow={["assistant_manager", "manager", "admin"]}><ManagerStub /></RequireRole>} />
+          <Route path="/ride" element={<RequireRole allow={["rider"]}><PortalShell kicker="Rider" title="rider page">runs</PortalShell></RequireRole>} />
         </Routes>
       </AuthProvider>
     </MemoryRouter>
@@ -284,6 +294,114 @@ describe("the guard still refuses the wrong role", () => {
   it("sends a signed-out visitor to sign in", async () => {
     renderAt("/kitchen");
     expect(await screen.findByRole("button", { name: "Sign in" })).toBeTruthy();
+  });
+});
+
+describe("two doors: customers and staff", () => {
+  const heading = () => screen.findByRole("heading", { level: 1 });
+
+  it("sends a signed-out visitor to a staff page to the staff sign-in", async () => {
+    renderAt("/kitchen");
+    expect((await heading()).textContent).toBe("Staff sign in");
+    // Staff accounts are made by the manager: nothing here invites a sign-up.
+    expect(screen.queryByText(/Sign up/)).toBeNull();
+  });
+
+  it("sends a signed-out visitor to checkout to the customers' sign-in, which says the basket is kept", async () => {
+    renderAt("/checkout");
+    expect((await heading()).textContent).toBe("Sign in");
+    expect(screen.getByText("Sign in to finish your order. Your basket is kept.")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "New customer? Sign up" })).toBeTruthy();
+  });
+
+  it("does not point customers at the staff sign-in", async () => {
+    renderAt("/login");
+    await heading();
+    expect(screen.queryByText(/staff/i)).toBeNull();
+    expect(document.querySelector('a[href="/staff/login"]')).toBeNull();
+  });
+
+  it("lets a customer who opened the staff sign-in get to the customers' one", async () => {
+    renderAt("/staff/login");
+    fireEvent.click(await screen.findByRole("link", { name: "Customer? Sign in here" }));
+    expect((await heading()).textContent).toBe("Sign in");
+  });
+
+  it("brings staff back to the page they asked for", async () => {
+    renderAt("/kitchen");
+    await signIn("demo-kitchen@kwamaiko.test", "pw-kitchen");
+    expect(await screen.findByText("kitchen page")).toBeTruthy();
+  });
+
+  it("keeps the tab the manager asked for", async () => {
+    renderAt("/manager?tab=inventory");
+    await signIn("demo-manager@kwamaiko.test", "pw-manager");
+    expect(await screen.findByText("manager page?tab=inventory")).toBeTruthy();
+  });
+
+  it("brings a customer back to their orders, even with a basket waiting", async () => {
+    cart.add(RIBS);
+    renderAt("/app");
+    await signIn("demo-customer@kwamaiko.test", "pw-customer");
+    expect(await screen.findByText("my orders page")).toBeTruthy();
+  });
+
+  it("brings a customer back to checkout with the basket untouched", async () => {
+    cart.add(RIBS);
+    renderAt("/checkout");
+    await signIn("demo-customer@kwamaiko.test", "pw-customer");
+    expect(await screen.findByText("checkout page")).toBeTruthy();
+    expect(cart.get()).toHaveLength(1);
+  });
+
+  it("takes staff to their own page when they asked for one they may not open", async () => {
+    renderAt("/manager");
+    await signIn("demo-kitchen@kwamaiko.test", "pw-kitchen");
+    expect(await screen.findByText("kitchen page")).toBeTruthy();
+    expect(forbidden()).toBeNull();
+  });
+
+  it("takes a customer who used the staff door to their own orders, not to a refusal", async () => {
+    renderAt("/staff/login");
+    await signIn("demo-customer@kwamaiko.test", "pw-customer");
+    expect(await screen.findByText("my orders page")).toBeTruthy();
+    expect(forbidden()).toBeNull();
+  });
+
+  it("takes a customer sent to the staff door from a staff page to their own orders", async () => {
+    renderAt("/kitchen");
+    await signIn("demo-customer@kwamaiko.test", "pw-customer");
+    expect(await screen.findByText("my orders page")).toBeTruthy();
+    expect(screen.queryByText("kitchen page")).toBeNull();
+    expect(forbidden()).toBeNull();
+  });
+
+  it("still lets staff in through the customers' door", async () => {
+    renderAt("/login");
+    await signIn("demo-kitchen@kwamaiko.test", "pw-kitchen");
+    expect(await screen.findByText("kitchen page")).toBeTruthy();
+  });
+
+  it("returns staff to the staff sign-in when they sign out", async () => {
+    renderAt("/staff/login");
+    await signIn("demo-rider@kwamaiko.test", "pw-rider");
+    await screen.findByText("rider page");
+
+    fireEvent.click(screen.getByRole("button", { name: /Sign out/i }));
+
+    expect((await heading()).textContent).toBe("Staff sign in");
+  });
+
+  it("returns a session that ended on a staff page to the staff sign-in", async () => {
+    renderAt("/staff/login");
+    await signIn("demo-kitchen@kwamaiko.test", "pw-kitchen");
+    await screen.findByText("kitchen page");
+
+    await act(async () => {
+      await client.auth.signOut();
+    });
+
+    await waitFor(() => expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Staff sign in"));
   });
 });
 
