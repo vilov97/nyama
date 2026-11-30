@@ -114,6 +114,14 @@ export default function ManagerApp() {
       {error && <div className={portalErrorCls}>{error}</div>}
 
       {shifts.length > 0 && (
+        <p className="mb-1 text-[0.6rem] font-bold uppercase tracking-[0.15em] text-neutral-400">
+          Rostered today{" "}
+          <span className="font-normal normal-case tracking-normal text-neutral-400">
+            · from the weekly roster, active staff only. It does not show who has clocked in.
+          </span>
+        </p>
+      )}
+      {shifts.length > 0 && (
         <div className="mb-4 flex flex-wrap gap-px border border-neutral-200 bg-neutral-200">
           {shifts.map((sh) => {
             const unsupervised = sh.is_current && sh.managers_rostered === 0;
@@ -141,7 +149,8 @@ export default function ManagerApp() {
                     ? `${sh.managers_rostered} mgr`
                     : "no manager"}
                   {" · "}
-                  {sh.kitchen_rostered} kitchen · {sh.riders_rostered} riders
+                  {sh.kitchen_rostered} kitchen · {sh.riders_rostered}{" "}
+                  {sh.riders_rostered === 1 ? "rider" : "riders"}
                 </p>
                 {unsupervised && (
                   <p className="mt-0.5 text-[0.6rem] font-bold uppercase tracking-wider text-red-500">
@@ -256,7 +265,7 @@ export default function ManagerApp() {
 
       {tab === "staff-order" && <StaffOrderPanel onPlaced={() => void load()} />}
 
-      {tab === "inventory" && <InventoryPanel />}
+      {tab === "inventory" && <InventoryPanel canSetPrice={isManager} />}
       {tab === "money" && isManager && <FinancePanel />}
       {tab === "staff" && isManager && <StaffPanel actorRole={role} />}
     </PortalShell>

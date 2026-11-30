@@ -134,9 +134,15 @@ export function qtyText(qty: number): string {
 
 export type StockState = "untracked" | "out" | "low" | "ok";
 
-/** Where an item stands. `level` is null until its first delivery or count. */
-export function stockState(level: { qty: number; low_at: number } | null | undefined): StockState {
-  if (!level) return "untracked";
+/**
+ * Where an item stands. `level` is null until something is recorded for it,
+ * and `is_tracked` is false while the row only holds a warning level: such an
+ * item has still not been counted, so it is not "out of stock".
+ */
+export function stockState(
+  level: { qty: number; low_at: number; is_tracked?: boolean } | null | undefined
+): StockState {
+  if (!level || level.is_tracked === false) return "untracked";
   if (level.qty <= 0) return "out";
   if (level.qty <= level.low_at) return "low";
   return "ok";

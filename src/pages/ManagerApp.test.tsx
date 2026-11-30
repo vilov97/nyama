@@ -23,12 +23,54 @@ const state = {
   refuse: null as string | null,
   orderStaff: [] as Row[],
   asap: true,
+  menu: [] as Row[],
+  prep: {} as Record<string, { orders: number; qty: number }>,
+  shifts: [] as Row[],
 };
 
 const MENU: Row[] = [
   { id: "m-beef", name: "Beef Premium", price_ksh: 720, unit: "kg", is_available: true, sort_order: 1 },
   { id: "m-ribs", name: "Goat Ribs", price_ksh: 900, unit: "kg", is_available: true, sort_order: 2 },
 ];
+const CHICKEN: Row = { id: "m-chicken", name: "Chicken", price_ksh: 700, unit: "pc", is_available: true, sort_order: 3 };
+
+/** What stock_overview() answers: last count and delivery per item, open orders, and the movements. */
+const overview = (): Row => {
+  const last = (id: unknown, reason: string) => {
+    const mv = state.moves.find((m) => m.menu_item_id === id && m.reason === reason);
+    return mv
+      ? { at: mv.created_at, by: mv.by_name, role: mv.by_role, qty: reason === "count" ? mv.qty_after : mv.delta }
+      : null;
+  };
+  return {
+    items: state.menu.map((m) => ({
+      menu_item_id: m.id,
+      last_count: last(m.id, "count"),
+      last_received: last(m.id, "received"),
+      prep_orders: state.prep[m.id as string]?.orders ?? 0,
+      prep_qty: state.prep[m.id as string]?.qty ?? 0,
+    })),
+    moves: state.moves,
+  };
+};
+
+/** One stock change, as the database functions make it. */
+const adjust = (item: unknown, kind: string, amount: number, note: unknown) => {
+  let level = state.levels.find((l) => l.menu_item_id === item);
+  if (!level) {
+    level = { menu_item_id: item, qty: 0, low_at: 5, is_tracked: false, counted_at: null, updated_at: "2026-11-30T09:00:00Z" };
+    state.levels.push(level);
+  }
+  const before = Number(level.qty);
+  level.qty = kind === "received" ? before + amount : kind === "waste" ? before - amount : amount;
+  level.is_tracked = true;
+  if (kind === "count") level.counted_at = "2026-11-30T09:00:00Z";
+  state.moves.unshift({
+    id: state.moves.length + 1, menu_item_id: item, delta: Number(level.qty) - before, qty_after: level.qty,
+    reason: kind, note, created_at: "2026-11-30T09:00:00Z", order_id: null, by_name: "Wairimu", by_role: "manager",
+  });
+  return level;
+};
 
 const SLOTS: Row[] = [
   { slot_date: "2026-11-30", window_code: "a1", shift_code: "afternoon", starts_at: "2026-11-30T12:00:00+03:00", ends_at: "2026-11-30T14:30:00+03:00", left_count: 12, available: true, reason: null },
@@ -56,7 +98,7 @@ const report = (): Row => {
 
 const rpc = async (fn: string, args: Row = {}) => {
   state.calls.push({ fn, args });
-  if (state.refuse && fn !== "staff_list" && fn !== "finance_report") {
+  if (state.refuse && fn !== "staff_list" && fn !== "finance_report" && fn !== "stock_overview") {
     const message = state.refuse;
     state.refuse = null;
     return { data: null, error: { message } };
@@ -84,24 +126,31 @@ const rpc = async (fn: string, args: Row = {}) => {
     case "staff_reset_password":
       return { data: { id: args.p_id, email: "kimani@example.com", temp_password: "Nw4_tt8-Rb2c" }, error: null };
     case "stock_adjust": {
-      let level = state.levels.find((l) => l.menu_item_id === args.p_item);
-      if (!level) {
-        level = { menu_item_id: args.p_item, qty: 0, low_at: 5, counted_at: null, updated_at: "2026-11-30T09:00:00Z" };
-        state.levels.push(level);
-      }
-      const before = Number(level.qty);
-      const amount = Number(args.p_qty);
-      level.qty = args.p_kind === "received" ? before + amount : args.p_kind === "waste" ? before - amount : amount;
-      state.moves.unshift({
-        id: state.moves.length + 1, menu_item_id: args.p_item, delta: Number(level.qty) - before,
-        qty_after: level.qty, reason: args.p_kind, note: args.p_note, created_at: "2026-11-30T09:00:00Z",
-      });
+      const level = adjust(args.p_item, String(args.p_kind), Number(args.p_qty), args.p_note);
       return { data: { menu_item_id: args.p_item, qty: level.qty }, error: null };
     }
+    case "stock_count_many": {
+      const list = args.p_counts as Array<{ menu_item_id: string; qty: number }>;
+      list.forEach((c) => adjust(c.menu_item_id, "count", c.qty, args.p_note));
+      return { data: { counted: list.length }, error: null };
+    }
     case "stock_set_low": {
-      const level = state.levels.find((l) => l.menu_item_id === args.p_item);
-      if (level) level.low_at = args.p_low;
+      let level = state.levels.find((l) => l.menu_item_id === args.p_item);
+      if (!level) {
+        // A warning level alone does not make the item counted.
+        level = { menu_item_id: args.p_item, qty: 0, low_at: 5, is_tracked: false, counted_at: null, updated_at: "2026-11-30T09:00:00Z" };
+        state.levels.push(level);
+      }
+      level.low_at = args.p_low;
       return { data: null, error: null };
+    }
+    case "stock_overview":
+      return { data: overview(), error: null };
+    case "menu_set_price": {
+      const item = state.menu.find((m) => m.id === args.p_item);
+      const was = item?.price_ksh;
+      if (item) item.price_ksh = args.p_price;
+      return { data: { menu_item_id: args.p_item, price_ksh: args.p_price, was_ksh: was, changed: was !== args.p_price }, error: null };
     }
     case "finance_report":
       return { data: report(), error: null };
@@ -145,21 +194,38 @@ const rpc = async (fn: string, args: Row = {}) => {
 };
 
 const tableRows = (table: string): Row[] =>
-  table === "menu_items" ? MENU : table === "stock_levels" ? state.levels : table === "stock_moves" ? state.moves : [];
+  table === "menu_items"
+    ? state.menu
+    : table === "stock_levels"
+      ? state.levels
+      : table === "shift_board"
+        ? state.shifts
+        : [];
 
 const client = {
   rpc,
   from(table: string) {
     const q: Row = {};
     const self = () => q;
+    let patch: Row | null = null;
     q.select = self;
     q.order = self;
-    q.eq = self;
     q.in = self;
     q.limit = self;
-    q.update = self;
+    q.update = (values: Row) => {
+      patch = values;
+      return q;
+    };
+    q.eq = (column: string, value: unknown) => {
+      if (patch) {
+        state.calls.push({ fn: `update:${table}`, args: { ...patch, [column]: value } });
+        tableRows(table).filter((r) => r[column] === value).forEach((r) => Object.assign(r, patch));
+      }
+      return q;
+    };
     q.then = (resolve: (v: unknown) => unknown) =>
-      Promise.resolve({ data: tableRows(table), count: tableRows(table).length, error: null }).then(resolve);
+      // Copies, as a real query returns: the page must not see later changes by reference.
+      Promise.resolve({ data: tableRows(table).map((r) => ({ ...r })), count: tableRows(table).length, error: null }).then(resolve);
     return q;
   },
 };
@@ -205,6 +271,9 @@ beforeEach(() => {
   state.staff = [{ ...KIMANI }];
   state.levels = [];
   state.moves = [];
+  state.menu = MENU.map((m) => ({ ...m }));
+  state.prep = {};
+  state.shifts = [];
   state.unpaid = [
     { id: "aaaaaa11-0000-0000-0000-000000000001", receiver: "Wanjiru", total_ksh: 2500, fulfilment: "delivery", status: "delivered", day: "2026-11-30", due_by: "2026-11-30T09:00:00Z", rider: "Kimani" },
   ];
@@ -368,17 +437,80 @@ describe("registering staff", () => {
 
 describe("inventory", () => {
   const row = (name: string) => screen.getByText(name, { selector: "span" }).closest("tr") as HTMLElement;
-
-  it("starts every item as not counted", async () => {
+  const openInventory = async (role = "manager") => {
+    state.role = role;
     open("/manager?tab=inventory");
-    await screen.findByText("Stock on hand");
-    expect(within(row("Beef Premium")).getByText("Not counted yet")).toBeTruthy();
-    expect((within(row("Beef Premium")).getByRole("button", { name: "Wasted" }) as HTMLButtonElement).disabled).toBe(true);
+    await screen.findByText(/^Stock on hand/);
+  };
+  const more = (name: string) => fireEvent.click(screen.getByRole("button", { name: `More for ${name}` }));
+  const tile = (label: string) => screen.getByText(label, { selector: "p" }).parentElement as HTMLElement;
+  const level = (id: string, qty: number, over: Row = {}): Row => ({
+    menu_item_id: id, qty, low_at: 5, is_tracked: true, counted_at: null, updated_at: "2026-11-30T09:00:00Z", ...over,
   });
 
-  it("records a delivery in and shows the new quantity and the movement", async () => {
-    open("/manager?tab=inventory");
-    await screen.findByText("Stock on hand");
+  it("starts every item as not counted, and says how many items there are", async () => {
+    await openInventory();
+    expect(screen.getByText("Stock on hand (2)")).toBeTruthy();
+    expect(within(row("Beef Premium")).getByText("Not counted yet")).toBeTruthy();
+    expect(within(tile("Not counted yet")).getByText("2")).toBeTruthy();
+    expect(within(tile("Not counted yet")).getByText("of 2 items")).toBeTruthy();
+  });
+
+  it("shows the stock value as pending, not KSh 0, until something is counted", async () => {
+    await openInventory();
+    const value = tile("Stock value at selling price");
+    expect(within(value).getByText("—")).toBeTruthy();
+    expect(within(value).getByText("Pending stock count")).toBeTruthy();
+    expect(screen.queryByText("KSh 0")).toBeNull();
+  });
+
+  it("says what the stock value is based on once some items are counted", async () => {
+    state.levels = [level("m-beef", 3)];
+    await openInventory();
+    const value = tile("Stock value at selling price");
+    // 3 kg of beef at KSh 720.
+    expect(within(value).getByText("KSh 2,160")).toBeTruthy();
+    expect(within(value).getByText("From 1 of 2 items counted")).toBeTruthy();
+  });
+
+  it("keeps Count and Received on the row and the rest under More", async () => {
+    await openInventory();
+    const beef = row("Beef Premium");
+    expect(within(beef).getByRole("button", { name: "Count" })).toBeTruthy();
+    expect(within(beef).getByRole("button", { name: "Received" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Wasted or spoilt" })).toBeNull();
+
+    more("Beef Premium");
+    expect(screen.getByRole("button", { name: "Wasted or spoilt" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Change the warning level for Beef Premium" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Change the price of Beef Premium" })).toBeTruthy();
+  });
+
+  it("explains why Wasted is off when there is nothing on record to write off", async () => {
+    await openInventory();
+    more("Beef Premium");
+    expect((screen.getByRole("button", { name: "Wasted or spoilt" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByText(/no kg on record to write off\. Record a count or a delivery first/)).toBeTruthy();
+  });
+
+  it("writes waste off once there is stock, and leaves the item on the menu", async () => {
+    state.levels = [level("m-beef", 12)];
+    await openInventory();
+    more("Beef Premium");
+    const wasted = screen.getByRole("button", { name: "Wasted or spoilt" }) as HTMLButtonElement;
+    expect(wasted.disabled).toBe(false);
+    fireEvent.click(wasted);
+    fireEvent.change(screen.getByLabelText("Quantity (kg)"), { target: { value: "2" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() => expect(callsTo("stock_adjust")[0]?.args).toMatchObject({ p_kind: "waste", p_qty: 2 }));
+    expect(await within(row("Beef Premium")).findByText("10 kg")).toBeTruthy();
+    expect(within(row("Beef Premium")).getByText("On sale")).toBeTruthy();
+    expect(callsTo("update:menu_items")).toHaveLength(0);
+  });
+
+  it("records a delivery in and shows the new quantity, the movement and who recorded it", async () => {
+    await openInventory();
     fireEvent.click(within(row("Beef Premium")).getByRole("button", { name: "Received" }));
     fireEvent.change(screen.getByLabelText("Quantity (kg)"), { target: { value: "25,5" } });
     fireEvent.change(screen.getByLabelText("Note (optional)"), { target: { value: "Kiambu supplier" } });
@@ -389,29 +521,26 @@ describe("inventory", () => {
         p_item: "m-beef", p_kind: "received", p_qty: 25.5, p_note: "Kiambu supplier",
       })
     );
-    expect(await within(row("Beef Premium")).findByText("25.5 kg")).toBeTruthy();
-    expect(within(row("Beef Premium")).getByText("In stock")).toBeTruthy();
+    const beef = row("Beef Premium");
+    expect(await within(beef).findByText("25.5 kg")).toBeTruthy();
+    expect(within(beef).getByText("In stock")).toBeTruthy();
+    // 09:00 UTC is 12:00 at the shop.
+    expect(within(beef).getByText("Received today 12:00 · Wairimu")).toBeTruthy();
     expect(screen.getByText("+25.5 kg")).toBeTruthy();
     expect(screen.getByText("Kiambu supplier")).toBeTruthy();
+    expect(screen.getByText("Wairimu (Manager)")).toBeTruthy();
   });
 
   it("flags low and out-of-stock items that are still on sale", async () => {
-    state.levels = [
-      { menu_item_id: "m-beef", qty: 3, low_at: 5, counted_at: null, updated_at: "2026-11-30T09:00:00Z" },
-      { menu_item_id: "m-ribs", qty: 0, low_at: 5, counted_at: null, updated_at: "2026-11-30T09:00:00Z" },
-    ];
-    open("/manager?tab=inventory");
-    await screen.findByText("Stock on hand");
+    state.levels = [level("m-beef", 3), level("m-ribs", 0)];
+    await openInventory();
     expect(within(row("Beef Premium")).getByText("Low")).toBeTruthy();
     expect(within(row("Goat Ribs")).getByText("Out")).toBeTruthy();
     expect(within(row("Goat Ribs")).getByText("Still on sale")).toBeTruthy();
-    // 3 kg of beef at KSh 720.
-    expect(screen.getByText("KSh 2,160")).toBeTruthy();
   });
 
   it("refuses an empty or negative quantity without calling the database", async () => {
-    open("/manager?tab=inventory");
-    await screen.findByText("Stock on hand");
+    await openInventory();
     fireEvent.click(within(row("Beef Premium")).getByRole("button", { name: "Received" }));
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(await screen.findByText("Enter a quantity above zero.")).toBeTruthy();
@@ -421,13 +550,329 @@ describe("inventory", () => {
   });
 
   it("accepts a count of zero: the shelf can be empty", async () => {
-    open("/manager?tab=inventory");
-    await screen.findByText("Stock on hand");
+    await openInventory();
     fireEvent.click(within(row("Goat Ribs")).getByRole("button", { name: "Count" }));
     fireEvent.change(screen.getByLabelText("Quantity (kg)"), { target: { value: "0" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(callsTo("stock_adjust")[0]?.args).toMatchObject({ p_kind: "count", p_qty: 0 }));
     expect(await within(row("Goat Ribs")).findByText("Out")).toBeTruthy();
+    expect(within(tile("Stock value at selling price")).getByText("KSh 0")).toBeTruthy();
+  });
+
+  it("pairs every quantity with the item's own unit, kg or pc", async () => {
+    state.menu.push({ ...CHICKEN });
+    state.levels = [level("m-beef", 12), level("m-chicken", 4, { low_at: 6 })];
+    await openInventory();
+    expect(within(row("Chicken")).getByText("4 pc")).toBeTruthy();
+    expect(within(row("Chicken")).getByText("6 pc")).toBeTruthy();
+    expect(within(row("Chicken")).getByText("KSh 700 per pc")).toBeTruthy();
+    expect(within(row("Beef Premium")).getByText("12 kg")).toBeTruthy();
+    expect(within(row("Beef Premium")).getByText("5 kg")).toBeTruthy();
+
+    fireEvent.click(within(row("Chicken")).getByRole("button", { name: "Received" }));
+    expect(screen.getByLabelText("Quantity (pc)")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    fireEvent.click(within(row("Beef Premium")).getByRole("button", { name: "Received" }));
+    expect(screen.getByLabelText("Quantity (kg)")).toBeTruthy();
+  });
+
+  describe("search and filters", () => {
+    beforeEach(() => {
+      state.menu.push({ ...CHICKEN, is_available: false });
+      state.levels = [level("m-beef", 3), level("m-ribs", 0)];
+    });
+    const names = () => screen.getAllByRole("row").slice(1).map((r) => r.querySelector("td span")?.textContent);
+    const pill = (label: RegExp) => within(screen.getByRole("group", { name: "Show" })).getByRole("button", { name: label });
+
+    it("counts every pill", async () => {
+      await openInventory();
+      expect(pill(/^All/).textContent).toBe("All 3");
+      expect(pill(/^Not counted/).textContent).toBe("Not counted 1");
+      expect(pill(/^Running low/).textContent).toBe("Running low 1");
+      expect(pill(/^Out of stock/).textContent).toBe("Out of stock 1");
+      expect(pill(/^Off menu/).textContent).toBe("Off menu 1");
+    });
+
+    it("jumps to the problem items and says how many of the total are shown", async () => {
+      await openInventory();
+      fireEvent.click(pill(/^Running low/));
+      expect(names()).toEqual(["Beef Premium"]);
+      expect(screen.getByText("Stock on hand (1 of 3)")).toBeTruthy();
+      expect(pill(/^Running low/).getAttribute("aria-pressed")).toBe("true");
+
+      fireEvent.click(pill(/^Out of stock/));
+      expect(names()).toEqual(["Goat Ribs"]);
+      fireEvent.click(pill(/^Off menu/));
+      expect(names()).toEqual(["Chicken"]);
+      fireEvent.click(pill(/^Not counted/));
+      expect(names()).toEqual(["Chicken"]);
+      fireEvent.click(pill(/^All/));
+      expect(names()).toEqual(["Beef Premium", "Goat Ribs", "Chicken"]);
+      expect(screen.getByText("Stock on hand (3)")).toBeTruthy();
+    });
+
+    it("searches by name, and offers the way back when nothing matches", async () => {
+      await openInventory();
+      fireEvent.change(screen.getByLabelText("Search items"), { target: { value: "goat" } });
+      expect(names()).toEqual(["Goat Ribs"]);
+
+      fireEvent.change(screen.getByLabelText("Search items"), { target: { value: "lamb" } });
+      expect(screen.getByText(/No items match/)).toBeTruthy();
+      fireEvent.click(screen.getByRole("button", { name: "Show all 3" }));
+      expect(names()).toEqual(["Beef Premium", "Goat Ribs", "Chicken"]);
+    });
+  });
+
+  describe("who and when", () => {
+    it("shows who counted an item last, and the full history under More", async () => {
+      state.levels = [level("m-beef", 20)];
+      state.moves = [
+        { id: 2, menu_item_id: "m-beef", delta: -5, qty_after: 20, reason: "count", note: null, created_at: "2026-11-30T09:15:00Z", order_id: null, by_name: "Achieng", by_role: "assistant_manager" },
+        { id: 1, menu_item_id: "m-beef", delta: 25, qty_after: 25, reason: "received", note: null, created_at: "2026-11-28T06:40:00Z", order_id: null, by_name: "Wairimu", by_role: "manager" },
+      ];
+      await openInventory();
+      expect(within(row("Beef Premium")).getByText("Counted today 12:15 · Achieng")).toBeTruthy();
+
+      more("Beef Premium");
+      expect(screen.getByText(/Today 12:15 · 20 kg · Achieng \(Assistant manager\)/)).toBeTruthy();
+      expect(screen.getByText(/Sat 28 Nov 09:40 · \+25 kg · Wairimu \(Manager\)/)).toBeTruthy();
+    });
+
+    it("says never counted for an item with no history", async () => {
+      await openInventory();
+      more("Goat Ribs");
+      expect(screen.getByText(/never counted/)).toBeTruthy();
+      expect(screen.getByText(/none recorded/)).toBeTruthy();
+    });
+
+    it("names the order, not the customer, on a sale", async () => {
+      state.levels = [level("m-beef", 18)];
+      state.moves = [
+        { id: 3, menu_item_id: "m-beef", delta: -2, qty_after: 18, reason: "sold", note: null, created_at: "2026-11-30T09:20:00Z", order_id: "abc123ef-0000-0000-0000-000000000001", by_name: null, by_role: null },
+      ];
+      await openInventory();
+      expect(screen.getByText("Order #abc123")).toBeTruthy();
+      expect(screen.getByText("-2 kg")).toBeTruthy();
+    });
+  });
+
+  describe("warning level and price", () => {
+    it("changes the warning level without turning an uncounted item into out of stock", async () => {
+      await openInventory();
+      more("Beef Premium");
+      fireEvent.click(screen.getByRole("button", { name: "Change the warning level for Beef Premium" }));
+      const box = screen.getByLabelText("Warn at or below (kg)") as HTMLInputElement;
+      expect(box.value).toBe("5");
+      fireEvent.change(box, { target: { value: "8" } });
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+      await waitFor(() => expect(callsTo("stock_set_low")[0]?.args).toEqual({ p_item: "m-beef", p_low: 8 }));
+      expect(await within(row("Beef Premium")).findByText("8 kg")).toBeTruthy();
+      expect(within(row("Beef Premium")).getByText("Not counted yet")).toBeTruthy();
+      expect(within(tile("Out of stock")).getByText("0")).toBeTruthy();
+    });
+
+    it("lets a manager change a price and says open orders keep theirs", async () => {
+      await openInventory();
+      more("Beef Premium");
+      fireEvent.click(screen.getByRole("button", { name: "Change the price of Beef Premium" }));
+      const box = screen.getByLabelText("Price per kg (KSh)") as HTMLInputElement;
+      expect(box.value).toBe("720");
+      fireEvent.change(box, { target: { value: "750" } });
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+      await waitFor(() => expect(callsTo("menu_set_price")[0]?.args).toEqual({ p_item: "m-beef", p_price: 750 }));
+      expect((await screen.findByRole("status")).textContent).toMatch(
+        /Beef Premium is now KSh 750 per kg \(was KSh 720\)\. Orders already placed keep their price/
+      );
+      expect(within(row("Beef Premium")).getByText("KSh 750 per kg")).toBeTruthy();
+    });
+
+    it("refuses a price that is not a whole number of shillings", async () => {
+      await openInventory();
+      more("Beef Premium");
+      fireEvent.click(screen.getByRole("button", { name: "Change the price of Beef Premium" }));
+      for (const bad of ["0", "749.50", "", "abc"]) {
+        fireEvent.change(screen.getByLabelText("Price per kg (KSh)"), { target: { value: bad } });
+        fireEvent.click(screen.getByRole("button", { name: "Save" }));
+        expect(screen.getByText("Enter a whole number of shillings, 1 or more.")).toBeTruthy();
+      }
+      expect(callsTo("menu_set_price")).toHaveLength(0);
+    });
+
+    it("does not offer the price to an assistant manager", async () => {
+      await openInventory("assistant_manager");
+      more("Beef Premium");
+      expect(screen.getByRole("button", { name: "Change the warning level for Beef Premium" })).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "Change the price of Beef Premium" })).toBeNull();
+    });
+
+    it("shows the database's reason when a price change is refused", async () => {
+      await openInventory();
+      more("Beef Premium");
+      fireEvent.click(screen.getByRole("button", { name: "Change the price of Beef Premium" }));
+      fireEvent.change(screen.getByLabelText("Price per kg (KSh)"), { target: { value: "750" } });
+      state.refuse = "Confirm your authenticator code first.";
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      await screen.findByText("Confirm your authenticator code first.");
+      expect(within(row("Beef Premium")).getByText("KSh 720 per kg")).toBeTruthy();
+    });
+  });
+
+  describe("stock count for the whole shelf", () => {
+    const countBox = (name: string, unit = "kg") => screen.getByLabelText(`Count for ${name} (${unit})`) as HTMLInputElement;
+    const saveButton = () => screen.getByRole("button", { name: /^Save count/ });
+
+    it("saves every number typed in one call and leaves blank rows alone", async () => {
+      state.menu.push({ ...CHICKEN });
+      state.levels = [level("m-beef", 12)];
+      await openInventory();
+      fireEvent.click(screen.getByRole("button", { name: "Start stock count" }));
+
+      // The current number is a hint, not a value: nothing is counted until it is typed.
+      expect(countBox("Beef Premium").value).toBe("");
+      expect(countBox("Beef Premium").placeholder).toBe("12");
+      expect(saveButton().textContent).toBe("Save count (0 of 3)");
+      expect(screen.queryByRole("button", { name: "Received" })).toBeNull();
+
+      fireEvent.change(countBox("Beef Premium"), { target: { value: "10,5" } });
+      fireEvent.change(countBox("Chicken", "pc"), { target: { value: "0" } });
+      fireEvent.change(screen.getByLabelText("Note for this count (optional)"), { target: { value: "Afternoon check" } });
+      expect(saveButton().textContent).toBe("Save count (2 of 3)");
+      fireEvent.click(saveButton());
+
+      await waitFor(() => expect(callsTo("stock_count_many")).toHaveLength(1));
+      expect(callsTo("stock_count_many")[0].args).toEqual({
+        p_counts: [
+          { menu_item_id: "m-beef", qty: 10.5 },
+          { menu_item_id: "m-chicken", qty: 0 },
+        ],
+        p_note: "Afternoon check",
+      });
+      expect((await screen.findByRole("status")).textContent).toBe(
+        "Stock count saved: 2 items counted, 1 left as it was."
+      );
+      expect(within(row("Beef Premium")).getByText("10.5 kg")).toBeTruthy();
+      expect(within(row("Chicken")).getByText("Out")).toBeTruthy();
+      expect(within(row("Goat Ribs")).getByText("Not counted yet")).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Start stock count" })).toBeTruthy();
+    });
+
+    it("asks for at least one count", async () => {
+      await openInventory();
+      fireEvent.click(screen.getByRole("button", { name: "Start stock count" }));
+      fireEvent.click(saveButton());
+      expect(screen.getByText(/Enter at least one count/)).toBeTruthy();
+      expect(callsTo("stock_count_many")).toHaveLength(0);
+    });
+
+    it("points at the row with a bad number and saves nothing", async () => {
+      await openInventory();
+      fireEvent.click(screen.getByRole("button", { name: "Start stock count" }));
+      fireEvent.change(countBox("Beef Premium"), { target: { value: "12" } });
+      fireEvent.change(countBox("Goat Ribs"), { target: { value: "-3" } });
+      fireEvent.click(saveButton());
+      expect(screen.getByText("Goat Ribs: enter a number of kg, zero or more.")).toBeTruthy();
+      expect(countBox("Goat Ribs").getAttribute("aria-invalid")).toBe("true");
+      expect(callsTo("stock_count_many")).toHaveLength(0);
+    });
+
+    it("keeps what was typed while the list is searched, and saves it all", async () => {
+      await openInventory();
+      fireEvent.click(screen.getByRole("button", { name: "Start stock count" }));
+      fireEvent.change(countBox("Beef Premium"), { target: { value: "7" } });
+      fireEvent.change(screen.getByLabelText("Search items"), { target: { value: "goat" } });
+      fireEvent.change(countBox("Goat Ribs"), { target: { value: "4" } });
+      expect(screen.getByText(/hidden by the search or filter\. They will be saved too/)).toBeTruthy();
+      fireEvent.click(saveButton());
+      await waitFor(() => expect(callsTo("stock_count_many")).toHaveLength(1));
+      expect((callsTo("stock_count_many")[0].args.p_counts as unknown[]).length).toBe(2);
+    });
+
+    it("changes nothing when the count is cancelled", async () => {
+      await openInventory();
+      fireEvent.click(screen.getByRole("button", { name: "Start stock count" }));
+      fireEvent.change(countBox("Beef Premium"), { target: { value: "7" } });
+      fireEvent.click(screen.getByRole("button", { name: "Cancel count" }));
+      expect(callsTo("stock_count_many")).toHaveLength(0);
+      expect(within(row("Beef Premium")).getByText("Not counted yet")).toBeTruthy();
+    });
+
+    it("keeps the count on screen and says nothing was changed when the database refuses", async () => {
+      await openInventory();
+      fireEvent.click(screen.getByRole("button", { name: "Start stock count" }));
+      fireEvent.change(countBox("Beef Premium"), { target: { value: "7" } });
+      state.refuse = "This account is switched off.";
+      fireEvent.click(saveButton());
+      await screen.findByText("This account is switched off.");
+      expect(countBox("Beef Premium").value).toBe("7");
+    });
+  });
+
+  describe("what open orders need", () => {
+    it("shows what the kitchen still has to cut from an item", async () => {
+      state.levels = [level("m-beef", 20)];
+      state.prep = { "m-beef": { orders: 2, qty: 3 } };
+      await openInventory();
+      expect(within(row("Beef Premium")).getByText("2 open orders need 3 kg")).toBeTruthy();
+      more("Beef Premium");
+      expect(screen.getByText(/2 still to prepare, 3 kg in all\. Already taken off the number on hand/)).toBeTruthy();
+    });
+
+    it("warns when a low item is still on sale with orders waiting", async () => {
+      state.levels = [level("m-beef", 3)];
+      state.prep = { "m-beef": { orders: 1, qty: 2 } };
+      await openInventory();
+      expect(within(row("Beef Premium")).getByText("Still on sale · 1 open order needs 2 kg")).toBeTruthy();
+    });
+
+    it("calls out a shortfall when more is promised than is on record", async () => {
+      state.levels = [level("m-beef", -4)];
+      state.prep = { "m-beef": { orders: 3, qty: 9 } };
+      await openInventory();
+      expect(within(row("Beef Premium")).getByText("Short by 4 kg: 3 open orders need 9 kg")).toBeTruthy();
+    });
+
+    it("says what is still owed when an item is taken off the menu", async () => {
+      state.levels = [level("m-beef", 20)];
+      state.prep = { "m-beef": { orders: 2, qty: 3 } };
+      await openInventory();
+      fireEvent.click(screen.getByRole("button", { name: "Take off the menu: Beef Premium" }));
+
+      await waitFor(() => expect(callsTo("update:menu_items")[0]?.args).toEqual({ is_available: false, id: "m-beef" }));
+      expect((await screen.findByRole("status")).textContent).toBe(
+        "Beef Premium is off the menu. 2 open orders still need 3 kg: they are not cancelled."
+      );
+      const beef = row("Beef Premium");
+      expect(within(beef).getByText("Off the menu")).toBeTruthy();
+      expect(within(beef).getByText("Off the menu, but 2 open orders need 3 kg")).toBeTruthy();
+      // The stock on record is untouched: taking off the menu is not a write-off.
+      expect(within(beef).getByText("20 kg")).toBeTruthy();
+      expect(callsTo("stock_adjust")).toHaveLength(0);
+    });
+
+    it("says so when nothing is waiting on an item taken off the menu", async () => {
+      await openInventory();
+      fireEvent.click(screen.getByRole("button", { name: "Take off the menu: Goat Ribs" }));
+      expect((await screen.findByRole("status")).textContent).toBe("Goat Ribs is off the menu. No open order needs it.");
+      fireEvent.click(await screen.findByRole("button", { name: "Put back on the menu: Goat Ribs" }));
+      expect((await screen.findByText("Goat Ribs is back on the menu.")).textContent).toBeTruthy();
+    });
+  });
+});
+
+describe("the roster bar", () => {
+  it("is labelled as today's roster, not as who is present", async () => {
+    state.shifts = [
+      { shift_code: "morning", label: "Morning", is_current: false, managers_rostered: 1, kitchen_rostered: 2, riders_rostered: 1 },
+      { shift_code: "afternoon", label: "Afternoon", is_current: true, managers_rostered: 0, kitchen_rostered: 1, riders_rostered: 2 },
+    ];
+    open();
+    await screen.findByText("Rostered today");
+    expect(screen.getByText(/It does not show who has clocked in/)).toBeTruthy();
+    expect(screen.getByText("1 mgr · 2 kitchen · 1 rider")).toBeTruthy();
+    expect(screen.getByText("no manager · 1 kitchen · 2 riders")).toBeTruthy();
+    expect(screen.getByText("Needs cover")).toBeTruthy();
   });
 });
 
