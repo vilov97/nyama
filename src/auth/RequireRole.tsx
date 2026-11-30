@@ -23,9 +23,13 @@ type RequireRoleProps = { allow: readonly AppRole[]; children: ReactNode };
  * UX-ONLY — RLS enforces the same rules server-side (audit §5.5).
  */
 export function RequireRole({ allow, children }: RequireRoleProps) {
-  const { configured, user, role, mfaRequired, mfaStepUpRequired, loading } = useAuth();
+  const { configured, user, role, mfaRequired, mfaStepUpRequired, loading, roleResolving } =
+    useAuth();
   if (loading) return <AuthLoading />;
   if (!configured || !user) return <Navigate to="/login" replace />;
+  // Signed in, role still being looked up: wait. Deciding now would send a
+  // legitimate user to /403 for the few hundred milliseconds the lookup takes.
+  if (roleResolving) return <AuthLoading />;
   // Enrolment and step-up both live on /mfa-enroll: the one page that handles
   // "you have no factor" and "your factor is unused in this session".
   if (mfaRequired || mfaStepUpRequired) return <Navigate to="/mfa-enroll" replace />;
