@@ -1,24 +1,30 @@
 # Demo accounts
 
-Two logins for trying the staff screens by hand. Passwords are not kept in
-this repo. There is no demo customer and no demo rider any more (removed
-2026-11-24, see below): sign up in the shop to try it as a customer, and
-register a rider under `/manager` → Staff to try the rider's screen.
+Five logins for trying the system by hand, one per working role. Passwords are
+not kept in this repo; the owner has them.
 
-| Role | Email | Lands on | Notes |
-|---|---|---|---|
-| Kitchen | `demo-kitchen@kwamaiko.test` | `/kitchen` | Rostered on all three shifts, every day |
-| Manager | `demo-manager@kwamaiko.test` | `/manager` | Rostered on all shifts; **skips the authenticator** (`mfa_exempt`) |
+| Role | Email | Signs in at | Lands on | Notes |
+|---|---|---|---|---|
+| Customer | `demo-customer@kwamaiko.test` | `/login` | `/app` (or `/checkout` with a full cart) | No order history |
+| Kitchen | `demo-kitchen@kwamaiko.test` | `/staff/login` | `/kitchen` | Rostered on all three shifts, every day |
+| Rider | `demo-rider@kwamaiko.test` | `/staff/login` | `/ride` | Rostered on all shifts; sees runs once a manager assigns them |
+| Assistant manager | `demo-assistant@kwamaiko.test` | `/staff/login` | `/manager` | No Money or Staff tab |
+| Manager | `demo-manager@kwamaiko.test` | `/staff/login` | `/manager` | Rostered on all shifts; **skips the authenticator** (`mfa_exempt`) |
+
+The customer, rider and assistant manager were made again on 2026-11-24, at the
+owner's request, after the earlier test accounts had been cleared out (see the
+sections below). They are new accounts with new passwords, not the old ones
+restored.
 
 There is no demo admin. `/admin` is the owner account only and always needs an
 authenticator code.
 
 ## A full pass through the system
 
-1. **Customer** - sign up, then `/shop`, add cuts, Checkout, choose Delivery, drop a pin, place the order.
+1. **Customer** - `/shop`, add cuts, Checkout, choose Delivery, drop a pin, place the order.
 2. **Kitchen** - `/kitchen`: move the order on from the Cook now tab until it is ready.
 3. **Manager** - `/manager`: tap the customer's pin (or find them in the customers list) and pick a rider.
-4. **Rider** - a rider registered in the app signs in at `/staff/login`; `/ride`: Picked up, then Delivered.
+4. **Rider** - `/ride`: Picked up, then Delivered.
 5. **Customer** - `/app`: the order shows as delivered.
 
 For pickup, choose Pickup at checkout. No rider is involved: the kitchen marks
@@ -75,7 +81,7 @@ are kept, with the account named as text (`details.actor_email`) because the
 account they pointed to is gone.
 
 Accounts now: the owner (admin), the staff and customers registered in the
-app, and the two demo logins in the table above.
+app, and the five demo logins in the table above.
 
 ## Removing them
 
@@ -85,7 +91,7 @@ update auth.users
    set raw_app_meta_data = raw_app_meta_data - 'mfa_exempt'
  where email = 'demo-manager@kwamaiko.test';
 
--- Or remove the remaining demo accounts
+-- Or remove all the demo accounts (delete their orders first, if any)
 delete from public.staff_shifts
  where profile_id in (select id from auth.users where email like 'demo-%@kwamaiko.test');
 delete from auth.users where email like 'demo-%@kwamaiko.test';
