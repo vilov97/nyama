@@ -4,12 +4,14 @@ import { getSupabase } from "../lib/supabase";
 import { useAuth } from "../auth/AuthProvider";
 import DispatchBoard from "./DispatchBoard";
 import StaffPanel from "./manager/StaffPanel";
+import RosterPanel from "./manager/RosterPanel";
 import InventoryPanel from "./manager/InventoryPanel";
 import FinancePanel from "./manager/FinancePanel";
 import StaffOrderPanel from "./manager/StaffOrderPanel";
 import PortalShell, { Card, Empty, portalErrorCls, tdCls, thCls } from "../auth/PortalShell";
 import { dueLabel } from "../lib/checkout";
 import { errorText } from "../lib/errors";
+import { coverText } from "../lib/roster";
 
 type Order = {
   id: string;
@@ -68,6 +70,7 @@ export default function ManagerApp() {
   const [stats, setStats] = useState({ orders: 0, pending: 0, activeRuns: 0 });
   const [orders, setOrders] = useState<Order[]>([]);
   const [shifts, setShifts] = useState<ShiftRow[]>([]);
+  const [rosterVersion, setRosterVersion] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -106,6 +109,23 @@ export default function ManagerApp() {
     void load();
   }, [load]);
 
+  /** Only the roster bar: called after a tick on the roster, without blanking the page. */
+  const loadShifts = useCallback(async () => {
+    try {
+      const { data, error: qErr } = await getSupabase()
+        .from("shift_board")
+        .select("shift_code, label, is_current, managers_rostered, kitchen_rostered, riders_rostered");
+      if (qErr) throw qErr;
+      setShifts((data as ShiftRow[]) ?? []);
+    } catch {
+      // The bar keeps its last numbers; the roster screen reports its own errors.
+    }
+  }, []);
+
+  const rosterEmpty = shifts.every(
+    (sh) => sh.managers_rostered + sh.kitchen_rostered + sh.riders_rostered === 0
+  );
+
   return (
     <PortalShell
       kicker={role === "assistant_manager" ? "Assistant manager · Floor" : "Manager · Command center"}
@@ -114,14 +134,31 @@ export default function ManagerApp() {
       {error && <div className={portalErrorCls}>{error}</div>}
 
       {shifts.length > 0 && (
-        <p className="mb-1 text-[0.6rem] font-bold uppercase tracking-[0.15em] text-neutral-400">
-          Rostered today{" "}
-          <span className="font-normal normal-case tracking-normal text-neutral-400">
-            · from the weekly roster, active staff only. It does not show who has clocked in.
+        <p className="mb-1 flex flex-wrap items-baseline gap-x-2 text-[0.6rem] font-bold uppercase tracking-[0.15em] text-neutral-400">
+          Rostered today
+          <span className="font-normal normal-case tracking-normal">
+            From the weekly roster. It does not show who has clocked in.
           </span>
+          {isManager && tab !== "staff" && (
+            <button
+              type="button"
+              onClick={() => setParams({ tab: "staff" }, { replace: true })}
+              className="cursor-pointer font-bold normal-case tracking-normal text-neutral-900 underline"
+            >
+              Edit roster
+            </button>
+          )}
         </p>
       )}
-      {shifts.length > 0 && (
+      {shifts.length > 0 && rosterEmpty && (
+        <div className="mb-4 border border-amber-200 bg-amber-50 px-3 py-2.5 text-xs leading-relaxed text-amber-900">
+          <span className="font-bold">No roster set for today.</span>{" "}
+          {isManager
+            ? "Nobody is ticked on any shift. Set it under Staff, Weekly roster."
+            : "Nobody is ticked on any shift. Ask the manager to set the weekly roster."}
+        </div>
+      )}
+      {shifts.length > 0 && !rosterEmpty && (
         <div className="mb-4 flex flex-wrap gap-px border border-neutral-200 bg-neutral-200">
           {shifts.map((sh) => {
             const unsupervised = sh.is_current && sh.managers_rostered === 0;
@@ -145,12 +182,11 @@ export default function ManagerApp() {
                     unsupervised ? "font-bold text-red-600" : sh.is_current ? "text-white" : "text-neutral-600"
                   }`}
                 >
-                  {sh.managers_rostered > 0
-                    ? `${sh.managers_rostered} mgr`
-                    : "no manager"}
-                  {" · "}
-                  {sh.kitchen_rostered} kitchen · {sh.riders_rostered}{" "}
-                  {sh.riders_rostered === 1 ? "rider" : "riders"}
+                  {coverText({
+                    managers: sh.managers_rostered,
+                    kitchen: sh.kitchen_rostered,
+                    riders: sh.riders_rostered,
+                  })}
                 </p>
                 {unsupervised && (
                   <p className="mt-0.5 text-[0.6rem] font-bold uppercase tracking-wider text-red-500">
@@ -267,7 +303,13 @@ export default function ManagerApp() {
 
       {tab === "inventory" && <InventoryPanel canSetPrice={isManager} />}
       {tab === "money" && isManager && <FinancePanel />}
-      {tab === "staff" && isManager && <StaffPanel actorRole={role} />}
+      {tab === "staff" && isManager && (
+        <>
+          <StaffPanel actorRole={role} onChanged={() => setRosterVersion((v) => v + 1)} />
+          {/* Remounted when an account is added or switched off, so the list of people is current. */}
+          <RosterPanel key={rosterVersion} onChanged={() => void loadShifts()} />
+        </>
+      )}
     </PortalShell>
   );
 }

@@ -26,7 +26,34 @@ const state = {
   menu: [] as Row[],
   prep: {} as Record<string, { orders: number; qty: number }>,
   shifts: [] as Row[],
+  /** The weekly roster: who can be rostered, and ticks as "id|weekday|shift". */
+  rosterStaff: [] as Row[],
+  ticks: [] as string[],
+  /** When on, the roster bar is worked out from the ticks, as the database view does. */
+  liveBoard: false,
 };
+
+const SHIFT_DEFS: Row[] = [
+  { code: "morning", label: "Morning", start_time: "07:00", end_time: "12:00", is_current: false },
+  { code: "afternoon", label: "Afternoon", start_time: "12:00", end_time: "17:00", is_current: true },
+  { code: "evening", label: "Evening", start_time: "17:00", end_time: "21:00", is_current: false },
+];
+/** The fake clock is Monday 30 November 2026. */
+const TODAY_DOW = 1;
+
+const boardFromTicks = (): Row[] =>
+  SHIFT_DEFS.map((sh) => {
+    const count = (roles: string[]) =>
+      state.rosterStaff.filter(
+        (p) => roles.includes(p.role as string) && state.ticks.includes(`${p.id}|${TODAY_DOW}|${sh.code}`)
+      ).length;
+    return {
+      shift_code: sh.code, label: sh.label, is_current: sh.is_current,
+      managers_rostered: count(["manager", "assistant_manager", "admin"]),
+      kitchen_rostered: count(["kitchen"]),
+      riders_rostered: count(["rider"]),
+    };
+  });
 
 const MENU: Row[] = [
   { id: "m-beef", name: "Beef Premium", price_ksh: 720, unit: "kg", is_available: true, sort_order: 1 },
@@ -98,7 +125,7 @@ const report = (): Row => {
 
 const rpc = async (fn: string, args: Row = {}) => {
   state.calls.push({ fn, args });
-  if (state.refuse && fn !== "staff_list" && fn !== "finance_report" && fn !== "stock_overview") {
+  if (state.refuse && fn !== "staff_list" && fn !== "finance_report" && fn !== "stock_overview" && fn !== "roster_overview") {
     const message = state.refuse;
     state.refuse = null;
     return { data: null, error: { message } };
@@ -146,6 +173,32 @@ const rpc = async (fn: string, args: Row = {}) => {
     }
     case "stock_overview":
       return { data: overview(), error: null };
+    case "roster_overview":
+      return {
+        data: {
+          today: TODAY_DOW,
+          shifts: SHIFT_DEFS,
+          staff: state.rosterStaff,
+          on: state.ticks.map((t) => {
+            const [profile_id, weekday, shift_code] = t.split("|");
+            return { profile_id, weekday: Number(weekday), shift_code };
+          }),
+        },
+        error: null,
+      };
+    case "roster_set": {
+      const key = `${args.p_staff}|${args.p_weekday}|${args.p_shift}`;
+      state.ticks = state.ticks.filter((t) => t !== key);
+      if (args.p_on) state.ticks.push(key);
+      return { data: { profile_id: args.p_staff, weekday: args.p_weekday, shift_code: args.p_shift, on: args.p_on }, error: null };
+    }
+    case "roster_copy_day": {
+      const to = args.p_to as number[];
+      const source = state.ticks.filter((t) => t.split("|")[1] === String(args.p_from));
+      state.ticks = state.ticks.filter((t) => !to.includes(Number(t.split("|")[1])));
+      to.forEach((d) => source.forEach((t) => state.ticks.push(`${t.split("|")[0]}|${d}|${t.split("|")[2]}`)));
+      return { data: { days: to.length, shifts: source.length * to.length }, error: null };
+    }
     case "menu_set_price": {
       const item = state.menu.find((m) => m.id === args.p_item);
       const was = item?.price_ksh;
@@ -199,7 +252,9 @@ const tableRows = (table: string): Row[] =>
     : table === "stock_levels"
       ? state.levels
       : table === "shift_board"
-        ? state.shifts
+        ? state.liveBoard
+          ? boardFromTicks()
+          : state.shifts
         : [];
 
 const client = {
@@ -274,6 +329,9 @@ beforeEach(() => {
   state.menu = MENU.map((m) => ({ ...m }));
   state.prep = {};
   state.shifts = [];
+  state.rosterStaff = [];
+  state.ticks = [];
+  state.liveBoard = false;
   state.unpaid = [
     { id: "aaaaaa11-0000-0000-0000-000000000001", receiver: "Wanjiru", total_ksh: 2500, fulfilment: "delivery", status: "delivered", day: "2026-11-30", due_by: "2026-11-30T09:00:00Z", rider: "Kimani" },
   ];
@@ -873,6 +931,200 @@ describe("the roster bar", () => {
     expect(screen.getByText("1 mgr · 2 kitchen · 1 rider")).toBeTruthy();
     expect(screen.getByText("no manager · 1 kitchen · 2 riders")).toBeTruthy();
     expect(screen.getByText("Needs cover")).toBeTruthy();
+  });
+
+  it("says no roster is set instead of showing a row of zeros", async () => {
+    state.liveBoard = true;
+    open();
+    expect(await screen.findByText("No roster set for today.")).toBeTruthy();
+    expect(screen.getByText(/Set it under Staff, Weekly roster/)).toBeTruthy();
+    expect(screen.queryByText(/0 kitchen/)).toBeNull();
+    expect(screen.queryByText("Needs cover")).toBeNull();
+  });
+
+  it("takes a manager to the roster from the bar", async () => {
+    state.liveBoard = true;
+    open();
+    fireEvent.click(await screen.findByRole("button", { name: "Edit roster" }));
+    expect(await screen.findByText("Weekly roster")).toBeTruthy();
+    // Already there: the link is not repeated on the Staff section.
+    expect(screen.queryByRole("button", { name: "Edit roster" })).toBeNull();
+  });
+
+  it("tells an assistant manager to ask, since they cannot set the roster", async () => {
+    state.role = "assistant_manager";
+    state.liveBoard = true;
+    open();
+    expect(await screen.findByText(/Ask the manager to set the weekly roster/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Edit roster" })).toBeNull();
+  });
+});
+
+describe("weekly roster", () => {
+  const PEOPLE: Row[] = [
+    { id: "p-wairimu", full_name: "Wairimu", role: "manager" },
+    { id: "p-achieng", full_name: "Achieng", role: "assistant_manager" },
+    { id: "p-otieno", full_name: "Otieno", role: "kitchen" },
+    { id: "p-kimani", full_name: "Kimani", role: "rider" },
+  ];
+  const openRoster = async () => {
+    open("/manager?tab=staff");
+    await screen.findByRole("group", { name: "Day" });
+  };
+  const box = (who: string, shift: string, day = "Monday") =>
+    screen.getByRole("checkbox", { name: `${who}: ${shift}, ${day}` }) as HTMLInputElement;
+  const dayButton = (name: RegExp) => within(screen.getByRole("group", { name: "Day" })).getByRole("button", { name });
+  const under = (shift: string) => document.querySelector(`td[data-shift="${shift}"]`) as HTMLElement;
+  /** The three boxes of the bar at the top of the page, as text. */
+  const bar = () => screen.queryAllByText(/kitchen · \d+ riders?$/).filter((n) => !n.closest("table")).map((n) => n.textContent);
+
+  beforeEach(() => {
+    state.liveBoard = true;
+    state.rosterStaff = PEOPLE.map((p) => ({ ...p }));
+    state.ticks = [
+      "p-wairimu|1|morning", "p-otieno|1|morning", "p-kimani|1|morning",
+      "p-wairimu|1|afternoon", "p-otieno|1|afternoon",
+    ];
+  });
+
+  it("opens on today and shows who is ticked on each shift, with the shift hours", async () => {
+    await openRoster();
+    expect(dayButton(/^Monday, today/).getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByText("07:00–12:00")).toBeTruthy();
+    expect(screen.getByText("12:00–17:00 · on now")).toBeTruthy();
+    expect(box("Wairimu", "Morning").checked).toBe(true);
+    expect(box("Kimani", "Morning").checked).toBe(true);
+    expect(box("Kimani", "Afternoon").checked).toBe(false);
+    expect(box("Achieng", "Evening").checked).toBe(false);
+    expect(within(under("morning")).getByText("1 mgr · 1 kitchen · 1 rider")).toBeTruthy();
+    expect(within(under("afternoon")).getByText("No rider")).toBeTruthy();
+    expect(within(under("evening")).getByText("No manager · No kitchen · No rider")).toBeTruthy();
+  });
+
+  it("shows each shift's own numbers in the bar, not the same three", async () => {
+    await openRoster();
+    expect(bar()).toEqual([
+      "1 mgr · 1 kitchen · 1 rider",
+      "1 mgr · 1 kitchen · 0 riders",
+      "no manager · 0 kitchen · 0 riders",
+    ]);
+  });
+
+  it("saves a tick as it is made and updates the count and the bar", async () => {
+    await openRoster();
+    fireEvent.click(box("Kimani", "Afternoon"));
+    await waitFor(() =>
+      expect(callsTo("roster_set")[0]?.args).toEqual({ p_staff: "p-kimani", p_weekday: 1, p_shift: "afternoon", p_on: true })
+    );
+    expect(box("Kimani", "Afternoon").checked).toBe(true);
+    expect(within(under("afternoon")).getByText("1 mgr · 1 kitchen · 1 rider")).toBeTruthy();
+    expect(within(under("afternoon")).queryByText("No rider")).toBeNull();
+    await waitFor(() => expect(bar()[1]).toBe("1 mgr · 1 kitchen · 1 rider"));
+  });
+
+  it("counts an assistant manager as the manager on a shift", async () => {
+    await openRoster();
+    fireEvent.click(box("Achieng", "Evening"));
+    await waitFor(() => expect(callsTo("roster_set")).toHaveLength(1));
+    expect(within(under("evening")).getByText("1 mgr · 0 kitchen · 0 riders")).toBeTruthy();
+    await waitFor(() => expect(bar()[2]).toBe("1 mgr · 0 kitchen · 0 riders"));
+  });
+
+  it("takes someone off a shift and says what the shift now lacks", async () => {
+    await openRoster();
+    fireEvent.click(box("Wairimu", "Morning"));
+    await waitFor(() =>
+      expect(callsTo("roster_set")[0]?.args).toEqual({ p_staff: "p-wairimu", p_weekday: 1, p_shift: "morning", p_on: false })
+    );
+    expect(box("Wairimu", "Morning").checked).toBe(false);
+    expect(within(under("morning")).getByText("No manager")).toBeTruthy();
+  });
+
+  it("marks each day as covered, needing cover or not set", async () => {
+    await openRoster();
+    expect(dayButton(/^Monday/).getAttribute("aria-label")).toBe("Monday, today: a shift needs cover");
+    expect(dayButton(/^Tuesday/).getAttribute("aria-label")).toBe("Tuesday: not set");
+    for (const shift of ["Evening"]) {
+      for (const who of ["Wairimu", "Otieno", "Kimani"]) fireEvent.click(box(who, shift));
+    }
+    fireEvent.click(box("Kimani", "Afternoon"));
+    await waitFor(() => expect(callsTo("roster_set")).toHaveLength(4));
+    expect(dayButton(/^Monday/).getAttribute("aria-label")).toBe("Monday, today: covered");
+  });
+
+  it("edits another day without touching today", async () => {
+    await openRoster();
+    fireEvent.click(dayButton(/^Saturday/));
+    expect(screen.getByText(/Nobody is rostered on Saturday yet/)).toBeTruthy();
+    expect(box("Otieno", "Morning", "Saturday").checked).toBe(false);
+    fireEvent.click(box("Otieno", "Morning", "Saturday"));
+    await waitFor(() =>
+      expect(callsTo("roster_set")[0]?.args).toEqual({ p_staff: "p-otieno", p_weekday: 6, p_shift: "morning", p_on: true })
+    );
+    expect(screen.queryByText(/Nobody is rostered on Saturday yet/)).toBeNull();
+    fireEvent.click(dayButton(/^Monday/));
+    expect(box("Otieno", "Morning").checked).toBe(true);
+    expect(box("Otieno", "Evening").checked).toBe(false);
+  });
+
+  it("sends Sunday as day 0, the way the database counts", async () => {
+    await openRoster();
+    fireEvent.click(dayButton(/^Sunday/));
+    fireEvent.click(box("Kimani", "Evening", "Sunday"));
+    await waitFor(() => expect(callsTo("roster_set")[0]?.args).toMatchObject({ p_weekday: 0, p_shift: "evening" }));
+  });
+
+  it("puts the box back and shows the reason when the database refuses", async () => {
+    await openRoster();
+    state.refuse = "That account is switched off.";
+    fireEvent.click(box("Kimani", "Afternoon"));
+    expect(await screen.findByText("That account is switched off.")).toBeTruthy();
+    expect(box("Kimani", "Afternoon").checked).toBe(false);
+    expect(within(under("afternoon")).getByText("No rider")).toBeTruthy();
+  });
+
+  it("copies a day to the rest of the week after asking", async () => {
+    const ask = vi.spyOn(window, "confirm").mockReturnValue(true);
+    await openRoster();
+    fireEvent.click(screen.getByRole("button", { name: "Copy Monday to every other day" }));
+    await waitFor(() =>
+      expect(callsTo("roster_copy_day")[0]?.args).toEqual({ p_from: 1, p_to: [2, 3, 4, 5, 6, 0] })
+    );
+    expect(ask.mock.calls[0][0]).toMatch(/Copy Monday to the other six days\? Whatever is ticked on those days now is replaced/);
+    expect((await screen.findByRole("status")).textContent).toBe("Monday copied to the other six days.");
+    fireEvent.click(dayButton(/^Thursday/));
+    expect(box("Wairimu", "Morning", "Thursday").checked).toBe(true);
+    expect(box("Kimani", "Afternoon", "Thursday").checked).toBe(false);
+  });
+
+  it("copies nothing when the manager backs out", async () => {
+    vi.spyOn(window, "confirm").mockReturnValue(false);
+    await openRoster();
+    fireEvent.click(screen.getByRole("button", { name: "Copy Monday to every other day" }));
+    expect(callsTo("roster_copy_day")).toHaveLength(0);
+  });
+
+  it("will not copy an empty day over the week", async () => {
+    await openRoster();
+    fireEvent.click(dayButton(/^Tuesday/));
+    const copy = screen.getByRole("button", { name: "Copy Tuesday to every other day" }) as HTMLButtonElement;
+    expect(copy.disabled).toBe(true);
+    expect(screen.getByText(/there is nothing to copy/)).toBeTruthy();
+  });
+
+  it("says so when there is nobody to roster", async () => {
+    state.rosterStaff = [];
+    state.ticks = [];
+    open("/manager?tab=staff");
+    expect(await screen.findByText(/No staff to roster yet/)).toBeTruthy();
+  });
+
+  it("is not offered to an assistant manager", async () => {
+    state.role = "assistant_manager";
+    open("/manager?tab=staff");
+    await screen.findByText("dispatch board");
+    expect(screen.queryByText("Weekly roster")).toBeNull();
+    expect(callsTo("roster_overview")).toHaveLength(0);
   });
 });
 

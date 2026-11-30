@@ -1,4 +1,4 @@
-# Manager portal: staff, inventory, money
+# Manager portal: staff, roster, inventory, money
 
 `/manager` has six sections. An assistant manager gets the first four.
 
@@ -43,6 +43,39 @@ authenticator code (`aal2`), except for a manager flagged `mfa_exempt`.
 
 Not yet done: the new member of staff is not forced to change the one-time
 password at first sign-in.
+
+## Weekly roster
+
+Under Staff, below the staff list. Manager and admin only.
+
+- Pick a day (the week starts on Monday; today is marked), then tick the shifts
+  each person works. Each tick is saved as it is made. The roster repeats every
+  week.
+- Under each shift: the headcount and what is missing ("No manager",
+  "No kitchen", "No rider"). The dot on each day shows covered, a shift needs
+  cover, or not set.
+- *Copy Monday to every other day* replaces the other six days with the day on
+  screen, after asking.
+- Everyone with a switched-on staff account is listed, including people
+  registered after the roster was last edited. Switched-off accounts are not
+  listed and not counted.
+
+**The "Rostered today" bar** above the tabs reads the same ticks for today, per
+shift: `1 mgr · 2 kitchen · 1 rider`. The manager, an assistant manager and the
+admin each count as the manager on a shift. The current shift is flagged
+"Needs cover" when nobody in charge is on it. When nobody is ticked on any
+shift today the bar is replaced by "No roster set for today". The roster is the
+plan; nothing records who actually came in.
+
+**Database** (SQL in `roster-schema.sql`): `staff_shifts(profile_id, weekday,
+shift_code)` with weekday 0 Sunday to 6 Saturday in Nairobi time; view
+`shift_board` for the bar.
+
+| Function | Who | What |
+|---|---|---|
+| `roster_overview()` | manager, admin | shifts, rosterable staff, ticks, today's weekday |
+| `roster_set(staff, weekday, shift, on)` | manager, admin | one tick. Putting on needs a switched-on staff account; taking off always works |
+| `roster_copy_day(from, to[])` | manager, admin | makes the target days identical to the source day |
 
 ## Inventory
 
@@ -99,10 +132,6 @@ accepted or preparing and which have not been picked up, delivered or failed.
 A trigger on `menu_items` limits an assistant manager to `is_available`.
 A manager can still change a price with a direct table update, which skips
 the audit entry; the portal never does this.
-
-**The roster bar** above the tabs is labelled "Rostered today". It comes from
-the weekly roster (`staff_shifts`) through the view `shift_board`, counts only
-accounts that are switched on, and does not show who has clocked in.
 
 ## Money
 
