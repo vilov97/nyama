@@ -76,7 +76,7 @@ Eastlands/Embakasi, CBD/Industrial Area, Kikuyu/Ngong.
 
 - **Assign** → insert a `deliveries` row; **reassign** → update its `rider_id`.
   The `sync_delivery_status` trigger moves the order, the board does not.
-- **Take off the run** → delete the `deliveries` row.
+- **Remove this order** (shown once an order has a rider) → takes it off that rider's run by deleting the `deliveries` row. The order itself is not cancelled.
 - Capacity is checked against the rider's `max_stops` for the chosen day
   **before** writing, with an explicit confirm when exceeded.
 - Only riders who are switched on are offered. A delivery held by a rider who

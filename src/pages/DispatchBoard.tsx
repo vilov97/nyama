@@ -786,7 +786,7 @@ export default function DispatchBoard() {
                       onClick={() => void assign(selected, null)}
                       className="cursor-pointer border border-red-200 bg-red-50 px-3 py-2 text-[0.65rem] font-bold uppercase tracking-widest text-red-700 transition-colors hover:bg-red-100 disabled:opacity-50"
                     >
-                      Take off the run
+                      Remove this order
                     </button>
                   )}
                 </div>

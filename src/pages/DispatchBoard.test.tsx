@@ -479,7 +479,7 @@ describe("DispatchBoard: assigning from a pin", () => {
   it("takes a delivery off a run", async () => {
     await renderBoard();
     await tapPin("Njoroge");
-    fireEvent.click(screen.getByRole("button", { name: "Take off the run" }));
+    fireEvent.click(screen.getByRole("button", { name: "Remove this order" }));
     await waitFor(() => expect(deliveries()).toHaveLength(0));
     await waitFor(() => expect(screen.getByRole("button", { name: "Unassigned · 2" })).toBeTruthy());
   });
