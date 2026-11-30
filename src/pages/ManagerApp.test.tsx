@@ -21,11 +21,18 @@ const state = {
   unpaid: [] as Row[],
   collected: 0,
   refuse: null as string | null,
+  orderStaff: [] as Row[],
+  asap: true,
 };
 
 const MENU: Row[] = [
   { id: "m-beef", name: "Beef Premium", price_ksh: 720, unit: "kg", is_available: true, sort_order: 1 },
   { id: "m-ribs", name: "Goat Ribs", price_ksh: 900, unit: "kg", is_available: true, sort_order: 2 },
+];
+
+const SLOTS: Row[] = [
+  { slot_date: "2026-11-30", window_code: "a1", shift_code: "afternoon", starts_at: "2026-11-30T12:00:00+03:00", ends_at: "2026-11-30T14:30:00+03:00", left_count: 12, available: true, reason: null },
+  { slot_date: "2026-12-01", window_code: "m1", shift_code: "morning", starts_at: "2026-12-01T08:00:00+03:00", ends_at: "2026-12-01T10:00:00+03:00", left_count: 12, available: true, reason: null },
 ];
 
 const report = (): Row => {
@@ -106,6 +113,32 @@ const rpc = async (fn: string, args: Row = {}) => {
       }
       return { data: null, error: null };
     }
+    case "staff_for_orders":
+      return { data: state.orderStaff, error: null };
+    case "checkout_options":
+      return {
+        data: {
+          delivery_fee_ksh: 200, asap_minutes: 90, pickup_minutes: 45, open_now: state.asap, today: "2026-11-30",
+          asap: { delivery: state.asap, pickup: state.asap },
+          slots: { delivery: SLOTS, pickup: SLOTS },
+        },
+        error: null,
+      };
+    case "place_order_for_staff": {
+      const who = state.orderStaff.find((m) => m.id === args.p_staff);
+      const payload = args.p as { fulfilment: string; items: Array<{ menu_item_id: string; qty: number }> };
+      const subtotal = payload.items.reduce(
+        (sum, i) => sum + i.qty * Number(MENU.find((m) => m.id === i.menu_item_id)?.price_ksh ?? 0), 0);
+      const fee = payload.fulfilment === "delivery" ? 200 : 0;
+      return {
+        data: {
+          order_id: "5taff0rd-0000-0000-0000-000000000001", lines: payload.items.length, subtotal_ksh: subtotal,
+          delivery_fee_ksh: fee, total_ksh: subtotal + fee, due_from: "2026-11-30T09:00:00Z",
+          due_by: "2026-11-30T09:45:00Z", for_name: who?.full_name, for_role: who?.role,
+        },
+        error: null,
+      };
+    }
     default:
       return { data: null, error: { message: `unknown function ${fn}` } };
   }
@@ -145,6 +178,15 @@ vi.mock("../auth/AuthProvider", () => ({
   }),
 }));
 
+// The real pin map needs Leaflet and tiles. This one drops a pin when asked.
+vi.mock("../components/PinMap", () => ({
+  default: ({ onChange }: { onChange: (p: { lat: number; lng: number }) => void }) => (
+    <button type="button" onClick={() => onChange({ lat: -1.2, lng: 36.9 })}>
+      drop pin
+    </button>
+  ),
+}));
+
 // The dispatch board has its own test; here it only needs to exist.
 vi.mock("./DispatchBoard", () => ({ default: () => <p>dispatch board</p> }));
 
@@ -168,6 +210,11 @@ beforeEach(() => {
   ];
   state.collected = 1800;
   state.refuse = null;
+  state.asap = true;
+  state.orderStaff = [
+    { id: "s-kimani", full_name: "Kimani", role: "rider", phone: "0711000111" },
+    { id: "s-achieng", full_name: "Achieng", role: "kitchen", phone: null },
+  ];
 });
 
 afterEach(() => {
@@ -187,16 +234,16 @@ const tabNames = () => screen.getAllByRole("tab").map((t) => t.textContent);
 const callsTo = (fn: string) => state.calls.filter((c) => c.fn === fn);
 
 describe("manager portal sections", () => {
-  it("gives a manager dispatch, orders, inventory, money and staff", () => {
+  it("gives a manager dispatch, orders, staff orders, inventory, money and staff", () => {
     open();
-    expect(tabNames()).toEqual(["Dispatch", "Orders", "Inventory", "Money", "Staff"]);
+    expect(tabNames()).toEqual(["Dispatch", "Orders", "Staff order", "Inventory", "Money", "Staff"]);
     expect(screen.getByText("dispatch board")).toBeTruthy();
   });
 
-  it("gives an assistant manager dispatch, orders and inventory only", () => {
+  it("gives an assistant manager dispatch, orders, staff orders and inventory only", () => {
     state.role = "assistant_manager";
     open();
-    expect(tabNames()).toEqual(["Dispatch", "Orders", "Inventory"]);
+    expect(tabNames()).toEqual(["Dispatch", "Orders", "Staff order", "Inventory"]);
   });
 
   it("does not open money or staff for an assistant manager from a saved link", async () => {
@@ -444,5 +491,137 @@ describe("financial report", () => {
     fireEvent.click(screen.getByRole("button", { name: /^Paid in cash: Wanjiru/ }));
     expect(await screen.findByText("sign in with your authenticator code to record payments")).toBeTruthy();
     expect(screen.getByText("Money to bring in (1)")).toBeTruthy();
+  });
+});
+
+describe("ordering for a member of staff", () => {
+  const openForm = async (role = "manager") => {
+    state.role = role;
+    open("/manager?tab=staff-order");
+    await waitFor(() => expect(screen.getByLabelText("Who is it for")).toBeTruthy());
+  };
+  const placeButton = () => screen.getByRole("button", { name: "Place staff order" });
+  const placed = () => callsTo("place_order_for_staff");
+
+  it("lists the active staff to choose from, with their roles", async () => {
+    await openForm();
+    const names = within(screen.getByLabelText("Who is it for")).getAllByRole("option").map((o) => o.textContent);
+    expect(names).toEqual(["Choose a member of staff…", "Kimani · Rider", "Achieng · Kitchen"]);
+  });
+
+  it("places a collect order for a rider and never sends a price", async () => {
+    await openForm();
+    fireEvent.change(screen.getByLabelText("Who is it for"), { target: { value: "s-kimani" } });
+    expect((screen.getByLabelText("Their phone") as HTMLInputElement).value).toBe("0711000111");
+    fireEvent.click(screen.getByRole("button", { name: "Add one Beef Premium" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add one Beef Premium" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add one Goat Ribs" }));
+    expect(screen.getByText("KSh 2,340")).toBeTruthy();
+    fireEvent.click(placeButton());
+
+    await waitFor(() => expect(placed().length).toBe(1));
+    const { p_staff, p } = placed()[0].args as { p_staff: string; p: Row };
+    expect(p_staff).toBe("s-kimani");
+    expect(p).toMatchObject({
+      fulfilment: "pickup", when: "asap", receiver: "Kimani", receiver_phone: "+254711000111",
+      drop_address: null, drop_lat: null, drop_lng: null,
+      items: [
+        { menu_item_id: "m-beef", qty: 2, note: null },
+        { menu_item_id: "m-ribs", qty: 1, note: null },
+      ],
+    });
+    expect(JSON.stringify(p)).not.toMatch(/price|total|720|900/);
+
+    const done = await screen.findByRole("status");
+    expect(done.textContent).toMatch(/Order #5taff0 placed for Kimani\..*KSh 2,340/);
+    // The form is clean for the next person.
+    expect((screen.getByLabelText("Who is it for") as HTMLSelectElement).value).toBe("");
+  });
+
+  it("works the same for an assistant manager", async () => {
+    await openForm("assistant_manager");
+    fireEvent.change(screen.getByLabelText("Who is it for"), { target: { value: "s-kimani" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add one Goat Ribs" }));
+    fireEvent.click(placeButton());
+    await waitFor(() => expect(placed().length).toBe(1));
+  });
+
+  it("says who is missing, then what is missing, and sends nothing meanwhile", async () => {
+    await openForm();
+    fireEvent.click(placeButton());
+    expect(screen.getByText("Choose who the order is for.")).toBeTruthy();
+
+    fireEvent.change(screen.getByLabelText("Who is it for"), { target: { value: "s-achieng" } });
+    fireEvent.click(placeButton());
+    expect(screen.getByText("Add at least one cut.")).toBeTruthy();
+
+    // Achieng has no phone on file, so it has to be typed.
+    fireEvent.click(screen.getByRole("button", { name: "Add one Beef Premium" }));
+    fireEvent.click(placeButton());
+    expect(screen.getByText(/Enter a Kenyan mobile number/)).toBeTruthy();
+    expect(placed().length).toBe(0);
+
+    fireEvent.change(screen.getByLabelText("Their phone"), { target: { value: "0722 000 222" } });
+    fireEvent.click(placeButton());
+    await waitFor(() => expect(placed().length).toBe(1));
+    expect((placed()[0].args.p as Row).receiver_phone).toBe("+254722000222");
+  });
+
+  it("asks for an address and a pin before a delivery, and adds the delivery fee", async () => {
+    await openForm();
+    fireEvent.change(screen.getByLabelText("Who is it for"), { target: { value: "s-kimani" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add one Beef Premium" }));
+    fireEvent.click(screen.getByRole("button", { name: "Deliver" }));
+    expect(screen.getByText(/delivery KSh 200/)).toBeTruthy();
+    expect(screen.getByText("KSh 920")).toBeTruthy();
+
+    fireEvent.click(placeButton());
+    expect(screen.getByText("Add the street, building or house.")).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Street, building or house"), { target: { value: "Gate 4, Kwamaiko" } });
+    fireEvent.click(placeButton());
+    expect(screen.getByText("Drop your pin on the map.")).toBeTruthy();
+    expect(placed().length).toBe(0);
+
+    fireEvent.click(screen.getByRole("button", { name: "drop pin" }));
+    fireEvent.click(placeButton());
+    await waitFor(() => expect(placed().length).toBe(1));
+    expect(placed()[0].args.p).toMatchObject({
+      fulfilment: "delivery", drop_address: "Gate 4, Kwamaiko", drop_lat: -1.2, drop_lng: 36.9,
+    });
+  });
+
+  it("books a time slot when one is chosen", async () => {
+    await openForm();
+    fireEvent.change(screen.getByLabelText("Who is it for"), { target: { value: "s-kimani" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add one Beef Premium" }));
+    fireEvent.change(screen.getByLabelText("When"), { target: { value: "2026-12-01|m1" } });
+    fireEvent.click(placeButton());
+    await waitFor(() => expect(placed().length).toBe(1));
+    expect(placed()[0].args.p).toMatchObject({ when: "scheduled", slot_date: "2026-12-01", window_code: "m1" });
+  });
+
+  it("falls back to the first open slot when the shop cannot do it right away", async () => {
+    state.asap = false;
+    await openForm();
+    await waitFor(() => expect((screen.getByLabelText("When") as HTMLSelectElement).value).toBe("2026-11-30|a1"));
+    expect(screen.queryByRole("option", { name: "As soon as possible" })).toBeNull();
+  });
+
+  it("shows the database's reason when it refuses, and keeps the order on screen", async () => {
+    await openForm();
+    fireEvent.change(screen.getByLabelText("Who is it for"), { target: { value: "s-kimani" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add one Beef Premium" }));
+    state.refuse = "That account is switched off.";
+    fireEvent.click(placeButton());
+    await screen.findByText("That account is switched off.");
+    expect((screen.getByLabelText("Who is it for") as HTMLSelectElement).value).toBe("s-kimani");
+    expect(screen.getByText("KSh 720")).toBeTruthy();
+  });
+
+  it("says so when there is nobody to order for", async () => {
+    state.orderStaff = [];
+    state.role = "manager";
+    open("/manager?tab=staff-order");
+    await screen.findByText(/There are no active staff accounts to order for/);
   });
 });

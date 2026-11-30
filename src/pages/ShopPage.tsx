@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { getSupabase, isSupabaseConfigured } from "../lib/supabase";
 import { useAuth } from "../auth/AuthProvider";
-import { homeForRole } from "../auth/roles";
+import { STAFF_ORDER_PATH, canPlaceStaffOrders, homeForRole, isStaffRole } from "../auth/roles";
 import { basketTotal, itemCount, type MenuItem } from "../lib/basket";
 import { cart, useCart } from "../lib/cart";
 import { ALL, categories, visibleItems } from "../lib/catalogue";
@@ -13,9 +13,14 @@ import CartDrawer, { KSH, QtyStepper, Thumb } from "../components/CartDrawer";
  *
  * Anyone can browse and build a cart; an account is only needed at checkout.
  * The cart lives in the browser, so it survives the sign-in detour.
+ *
+ * Staff accounts see the cuts and prices but cannot order here: no cart, no
+ * checkout. A manager or an assistant manager places the order for them, and
+ * place_order() in the database refuses a staff account whatever the page does.
  */
 export default function ShopPage() {
   const { user, role } = useAuth();
+  const staff = isStaffRole(role);
   const lines = useCart();
   const [menu, setMenu] = useState<MenuItem[]>([]);
   const [category, setCategory] = useState(ALL);
@@ -85,14 +90,16 @@ export default function ShopPage() {
                 Sign in
               </Link>
             )}
-            <button
-              type="button"
-              onClick={() => setCartOpen(true)}
-              className="flex cursor-pointer items-center gap-2 border border-neutral-900 bg-neutral-900 px-3 py-2 text-[0.65rem] font-bold uppercase tracking-widest text-white transition-colors hover:bg-white hover:text-neutral-900"
-            >
-              Cart
-              <span className="bg-[#ffe500] px-1.5 py-0.5 tabular-nums text-neutral-900">{units}</span>
-            </button>
+            {!staff && (
+              <button
+                type="button"
+                onClick={() => setCartOpen(true)}
+                className="flex cursor-pointer items-center gap-2 border border-neutral-900 bg-neutral-900 px-3 py-2 text-[0.65rem] font-bold uppercase tracking-widest text-white transition-colors hover:bg-white hover:text-neutral-900"
+              >
+                Cart
+                <span className="bg-[#ffe500] px-1.5 py-0.5 tabular-nums text-neutral-900">{units}</span>
+              </button>
+            )}
           </div>
         </div>
       </header>
@@ -105,6 +112,22 @@ export default function ShopPage() {
         <p className="mb-6 text-sm text-neutral-500">
           Delivered across Nairobi or collected at the butchery. Morning, afternoon and evening slots.
         </p>
+
+        {staff && (
+          <div role="note" className="mb-6 border border-neutral-900 bg-[#ffe500]/30 px-3 py-2.5 text-xs leading-relaxed text-neutral-900">
+            <strong>Staff accounts cannot order from the shop.</strong>{" "}
+            {canPlaceStaffOrders(role) ? (
+              <>
+                Place the order for a member of staff from the manager page.{" "}
+                <Link to={STAFF_ORDER_PATH} className="font-bold text-neutral-900 underline">
+                  New staff order
+                </Link>
+              </>
+            ) : (
+              "Ask the manager or the assistant manager to place your order for you."
+            )}
+          </div>
+        )}
 
         {error && (
           <div className="mb-6 border border-red-200 bg-red-50 px-3 py-2.5 text-xs text-red-700">
@@ -173,7 +196,7 @@ export default function ShopPage() {
                           <span className="text-[0.65rem] font-normal text-neutral-500"> /{item.unit}</span>
                         </p>
                         <div className="mt-auto pt-3">
-                          {soldOut ? (
+                          {staff ? null : soldOut ? (
                             <p className="py-2 text-center text-[0.6rem] font-bold uppercase tracking-widest text-neutral-400">
                               Back soon
                             </p>
@@ -210,7 +233,7 @@ export default function ShopPage() {
       </main>
 
       {/* Always-visible route to checkout once there is something to buy. */}
-      {units > 0 && !cartOpen && (
+      {!staff && units > 0 && !cartOpen && (
         <div className="fixed inset-x-0 bottom-0 z-40 border-t border-neutral-900 bg-neutral-900">
           <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3">
             <button
@@ -233,7 +256,7 @@ export default function ShopPage() {
         </div>
       )}
 
-      <CartDrawer open={cartOpen} onClose={closeCart} signedIn={Boolean(user)} />
+      {!staff && <CartDrawer open={cartOpen} onClose={closeCart} signedIn={Boolean(user)} />}
     </div>
   );
 }

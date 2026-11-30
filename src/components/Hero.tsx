@@ -1,7 +1,11 @@
 import { useEffect, useRef } from "react";
 import { Link } from "react-router-dom";
+import { useAuth } from "../auth/AuthProvider";
+import { isStaffRole } from "../auth/roles";
 
 export default function Hero() {
+  // Staff do not order from the shop: they get the menu, not an order button.
+  const staff = isStaffRole(useAuth().role);
   const sectionRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -57,12 +61,21 @@ export default function Hero() {
 
         {/* CTAs */}
         <div className="flex flex-col items-center justify-center gap-3 sm:flex-row">
-          <Link
-            to="/shop"
-            className="inline-block bg-[#ffe500] px-8 py-3.5 text-xs font-bold uppercase tracking-wider text-neutral-900 no-underline transition-all hover:bg-neutral-900 hover:text-white"
-          >
-            Order Now
-          </Link>
+          {staff ? (
+            <a
+              href="#menu"
+              className="inline-block bg-[#ffe500] px-8 py-3.5 text-xs font-bold uppercase tracking-wider text-neutral-900 no-underline transition-all hover:bg-neutral-900 hover:text-white"
+            >
+              See the menu
+            </a>
+          ) : (
+            <Link
+              to="/shop"
+              className="inline-block bg-[#ffe500] px-8 py-3.5 text-xs font-bold uppercase tracking-wider text-neutral-900 no-underline transition-all hover:bg-neutral-900 hover:text-white"
+            >
+              Order Now
+            </Link>
+          )}
           <a
             href="#about"
             className="inline-block border-2 border-neutral-900 px-8 py-3.5 text-xs font-bold uppercase tracking-wider text-neutral-900 no-underline transition-all hover:bg-neutral-900 hover:text-white"

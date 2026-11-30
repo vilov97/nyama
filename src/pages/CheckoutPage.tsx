@@ -1,11 +1,8 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import type * as LeafletNs from "leaflet";
 import { getSupabase } from "../lib/supabase";
 import { useAuth } from "../auth/AuthProvider";
 import PortalShell from "../auth/PortalShell";
-import { depotIcon, pinIcon, useLeafletMap } from "../lib/leaflet";
-import { DEPOT } from "../lib/dispatch";
 import { itemCount, reconcileBasket, type BasketChange, type MenuItem } from "../lib/basket";
 import { cart, useCart } from "../lib/cart";
 import {
@@ -23,14 +20,13 @@ import {
   type Substitution,
 } from "../lib/checkout";
 import { CartLine, KSH } from "../components/CartDrawer";
+import PinMap from "../components/PinMap";
 
 const inputCls =
   "w-full border border-neutral-300 bg-white px-3 py-2.5 text-sm text-neutral-900 outline-none transition-colors placeholder:text-neutral-400 focus:border-neutral-900";
 const labelCls = "mb-1 block text-[0.6rem] font-bold uppercase tracking-[0.15em] text-neutral-500";
 
 const SHIFT_LABEL: Record<string, string> = { morning: "Morning", afternoon: "Afternoon", evening: "Evening" };
-
-type Pin = { lat: number; lng: number };
 
 /**
  * Checkout: cart → delivery → payment, on one page.
@@ -611,96 +607,6 @@ function ChangesNotice({ changes }: { changes: BasketChange[] }) {
           </li>
         ))}
       </ul>
-    </div>
-  );
-}
-
-/**
- * Drop-pin map. The customer taps where the order should arrive, or shares
- * their position once. This is a single static pin: nothing is tracked.
- */
-function PinMap({ pin, onChange, invalid }: { pin: Pin | null; onChange: (p: Pin) => void; invalid: boolean }) {
-  const LRef = useRef<typeof LeafletNs | null>(null);
-  const markerRef = useRef<LeafletNs.Marker | null>(null);
-  const onChangeRef = useRef(onChange);
-  onChangeRef.current = onChange;
-  const [ready, setReady] = useState(false);
-  const [locating, setLocating] = useState(false);
-  const [note, setNote] = useState<string | null>(null);
-
-  const { containerRef, mapRef } = useLeafletMap([DEPOT.lat, DEPOT.lng], 12, (L, map) => {
-    LRef.current = L;
-    L.marker([DEPOT.lat, DEPOT.lng], { icon: depotIcon(L), title: "Butchery" })
-      .bindTooltip("Butchery", { direction: "top" })
-      .addTo(map);
-    map.on("click", (e: LeafletNs.LeafletMouseEvent) => {
-      setNote(null);
-      onChangeRef.current({ lat: e.latlng.lat, lng: e.latlng.lng });
-    });
-    setReady(true);
-  });
-
-  useEffect(() => {
-    const L = LRef.current;
-    const map = mapRef.current;
-    if (!ready || !L || !map) return;
-    markerRef.current?.remove();
-    markerRef.current = null;
-    if (!pin) return;
-    markerRef.current = L.marker([pin.lat, pin.lng], {
-      icon: pinIcon(L, "#171717", "•", true),
-      title: "Deliver here",
-    }).addTo(map);
-    if (!map.getBounds().contains([pin.lat, pin.lng])) map.setView([pin.lat, pin.lng], 15);
-  }, [pin, ready, mapRef]);
-
-  const locate = () => {
-    if (!("geolocation" in navigator)) {
-      setNote("This device cannot share a location. Tap the map instead.");
-      return;
-    }
-    setLocating(true);
-    setNote(null);
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        setLocating(false);
-        onChangeRef.current({ lat: pos.coords.latitude, lng: pos.coords.longitude });
-        mapRef.current?.setView([pos.coords.latitude, pos.coords.longitude], 16);
-      },
-      () => {
-        setLocating(false);
-        setNote("Could not get your location. Tap the map where we should deliver.");
-      },
-      { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
-    );
-  };
-
-  return (
-    <div>
-      <div className="mb-1 flex items-center justify-between gap-2">
-        <span className={labelCls}>Drop a pin where we should deliver</span>
-        <span
-          className={`text-[0.6rem] font-bold uppercase tracking-wider ${pin ? "text-green-700" : "text-neutral-400"}`}
-        >
-          {pin ? "Pin set" : "Tap the map"}
-        </span>
-      </div>
-      <div className={`border ${invalid ? "border-red-500" : "border-neutral-300"}`}>
-        <div ref={containerRef} className="h-[260px] w-full bg-neutral-100" />
-      </div>
-      <div className="mt-2 flex flex-wrap items-center gap-3">
-        <button
-          type="button"
-          onClick={locate}
-          disabled={locating}
-          className="cursor-pointer border border-neutral-900 px-3 py-1.5 text-[0.6rem] font-bold uppercase tracking-widest text-neutral-900 transition-colors hover:bg-neutral-900 hover:text-white disabled:opacity-50"
-        >
-          {locating ? "Locating…" : "Use my location"}
-        </button>
-        <p className="text-[0.7rem] text-neutral-500">
-          {note ?? "Used once to place the pin. We do not track your location."}
-        </p>
-      </div>
     </div>
   );
 }

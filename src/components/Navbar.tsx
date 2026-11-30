@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useAuth } from "../auth/AuthProvider";
-import { homeForRole, homeLabel } from "../auth/roles";
+import { homeForRole, homeLabel, isStaffRole } from "../auth/roles";
 
 const navLinks = [
   { label: "Menu", href: "#menu" },
@@ -54,6 +54,9 @@ function AccountLinks({ onNavigate }: { onNavigate?: () => void }) {
 
 export default function Navbar() {
   const [mobileOpen, setMobileOpen] = useState(false);
+  // Staff do not order from the shop, so they are not offered the button.
+  const { role } = useAuth();
+  const canOrder = !isStaffRole(role);
 
   return (
     <nav className="sticky top-0 z-50 border-b border-neutral-100 bg-white/95 backdrop-blur-sm">
@@ -77,12 +80,14 @@ export default function Navbar() {
             </a>
           ))}
           <AccountLinks />
-          <Link
-            to="/shop"
-            className="cursor-pointer bg-[#ffe500] px-5 py-2 text-xs font-bold uppercase tracking-wider text-neutral-900 no-underline transition-all hover:bg-neutral-900 hover:text-white"
-          >
-            Order Now
-          </Link>
+          {canOrder && (
+            <Link
+              to="/shop"
+              className="cursor-pointer bg-[#ffe500] px-5 py-2 text-xs font-bold uppercase tracking-wider text-neutral-900 no-underline transition-all hover:bg-neutral-900 hover:text-white"
+            >
+              Order Now
+            </Link>
+          )}
         </div>
 
         {/* Mobile hamburger */}
@@ -124,13 +129,15 @@ export default function Navbar() {
               </a>
             ))}
             <AccountLinks onNavigate={() => setMobileOpen(false)} />
-            <Link
-              to="/shop"
-              onClick={() => setMobileOpen(false)}
-              className="w-full cursor-pointer bg-[#ffe500] px-5 py-3 text-center text-xs font-bold uppercase tracking-wider text-neutral-900 no-underline transition-all hover:bg-neutral-900 hover:text-white"
-            >
-              Order Now
-            </Link>
+            {canOrder && (
+              <Link
+                to="/shop"
+                onClick={() => setMobileOpen(false)}
+                className="w-full cursor-pointer bg-[#ffe500] px-5 py-3 text-center text-xs font-bold uppercase tracking-wider text-neutral-900 no-underline transition-all hover:bg-neutral-900 hover:text-white"
+              >
+                Order Now
+              </Link>
+            )}
           </div>
         </div>
       )}

@@ -192,6 +192,54 @@ describe("shop", () => {
   });
 });
 
+describe("shop for staff accounts", () => {
+  const signInAs = (role: string) => {
+    auth.user = { id: "staff-1", email: "staff@example.com" };
+    auth.role = role;
+  };
+
+  it("shows a rider the cuts and prices but no way to order", async () => {
+    signInAs("rider");
+    cart.add(item(BEEF)); // left over in the browser from before the account was staff
+    renderAt("/shop");
+    await waitFor(() => expect(screen.getByText("Beef Premium")).toBeTruthy());
+
+    expect(screen.getByText("KSh 720")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Add to cart" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Cart/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Add one/ })).toBeNull();
+    expect(screen.queryByRole("link", { name: /Checkout/ })).toBeNull();
+    expect(screen.getByRole("note").textContent).toMatch(
+      /Staff accounts cannot order from the shop\..*Ask the manager or the assistant manager/
+    );
+  });
+
+  it("does the same for kitchen staff", async () => {
+    signInAs("kitchen");
+    renderAt("/shop");
+    await waitFor(() => expect(screen.getByText("Beef Premium")).toBeTruthy());
+    expect(screen.queryByRole("button", { name: "Add to cart" })).toBeNull();
+  });
+
+  it.each(["manager", "assistant_manager"])("points a %s at the staff order form instead", async (role) => {
+    signInAs(role);
+    renderAt("/shop");
+    await waitFor(() => expect(screen.getByText("Beef Premium")).toBeTruthy());
+
+    expect(screen.queryByRole("button", { name: "Add to cart" })).toBeNull();
+    const link = screen.getByRole("link", { name: "New staff order" });
+    expect(link.getAttribute("href")).toBe("/manager?tab=staff-order");
+  });
+
+  it("still lets a signed-in customer order", async () => {
+    signInAs("customer");
+    renderAt("/shop");
+    await waitFor(() => expect(screen.getByText("Beef Premium")).toBeTruthy());
+    expect(screen.getAllByRole("button", { name: "Add to cart" }).length).toBe(2);
+    expect(screen.queryByRole("note")).toBeNull();
+  });
+});
+
 describe("checkout", () => {
   beforeEach(() => {
     auth.user = { id: "u1", email: "a@kwamaiko.test" };

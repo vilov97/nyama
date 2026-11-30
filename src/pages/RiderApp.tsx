@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { getSupabase } from "../lib/supabase";
 import { errorText } from "../lib/errors";
 import { useAuth } from "../auth/AuthProvider";
 import PortalShell, { Card, Empty, portalErrorCls, smallBtnCls } from "../auth/PortalShell";
 import { dueLabel, isDueToday } from "../lib/checkout";
+import { HomeContent } from "./HomePage";
 
 type Run = {
   delivery_id: string;
@@ -24,6 +25,9 @@ type Run = {
   items: Array<{ name: string; qty: number; unit: string }>;
 };
 
+/** How often the page asks whether the manager has assigned something. */
+export const RIDER_REFRESH_MS = 20_000;
+
 /**
  * Rider portal (audit P-11/12): assigned ACTIVE runs only. RLS hides every
  * other delivery (T-RBAC-03) and forbids reassignment (T-RBAC-04).
@@ -32,34 +36,67 @@ type Run = {
  * Riders have no SELECT policy on `orders`, so this view is how they learn
  * where to go without being handed the whole order table. Runs are listed by
  * deadline, and status changes go through the rider_advance() RPC.
+ *
+ * With nothing assigned there is no dashboard to show, so the rider gets the
+ * usual home page. The page keeps checking in the background and turns into
+ * the run list as soon as the manager assigns a delivery.
  */
 export default function RiderApp() {
-  const { user } = useAuth();
+  // Only the id matters here: the user object is replaced on every token
+  // refresh, and that must not restart the loading.
+  const userId = useAuth().user?.id;
   const [runs, setRuns] = useState<Run[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [checking, setChecking] = useState(false);
 
-  const load = useCallback(async () => {
-    if (!user) return;
-    setLoading(true);
-    setError(null);
-    try {
-      const { data, error: qErr } = await getSupabase()
-        .from("rider_runs")
-        .select("delivery_id, order_id, delivery_status, created_at, receiver, receiver_phone, drop_address, drop_lat, drop_lng, drop_note, total_ksh, is_paid, cook_status, due_from, due_by, items")
-        .order("due_by");
-      if (qErr) throw qErr;
-      setRuns((data as Run[]) ?? []);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not load your runs.");
-    } finally {
-      setLoading(false);
-    }
-  }, [user]);
+  // `quiet` is the background check: it must not blank the page to "Loading…"
+  // or replace what the rider is reading with a passing network error.
+  const load = useCallback(
+    async (quiet = false) => {
+      if (!userId) return;
+      if (!quiet) {
+        setLoading(true);
+        setError(null);
+      }
+      try {
+        const { data, error: qErr } = await getSupabase()
+          .from("rider_runs")
+          .select("delivery_id, order_id, delivery_status, created_at, receiver, receiver_phone, drop_address, drop_lat, drop_lng, drop_note, total_ksh, is_paid, cook_status, due_from, due_by, items")
+          .order("due_by");
+        if (qErr) throw qErr;
+        setRuns((data as Run[]) ?? []);
+        if (quiet) setError(null);
+      } catch (e) {
+        if (!quiet) setError(errorText(e, "Could not load your runs."));
+      } finally {
+        if (!quiet) setLoading(false);
+      }
+    },
+    [userId]
+  );
 
   useEffect(() => {
     void load();
+  }, [load]);
+
+  // Keep looking for new assignments: on a timer while the page is in view,
+  // and at once when the rider comes back to it.
+  const busyRef = useRef(false);
+  busyRef.current = busyId !== null;
+  useEffect(() => {
+    const check = () => {
+      if (document.visibilityState === "visible" && !busyRef.current) void load(true);
+    };
+    const timer = window.setInterval(check, RIDER_REFRESH_MS);
+    document.addEventListener("visibilitychange", check);
+    window.addEventListener("focus", check);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", check);
+      window.removeEventListener("focus", check);
+    };
   }, [load]);
 
   const advance = async (id: string, next: "picked_up" | "delivered" | "failed") => {
@@ -86,6 +123,34 @@ export default function RiderApp() {
   // early, but they are picked up on their own day (the database refuses too).
   const now = new Date();
   const upcoming = runs.filter((r) => !isDueToday(r.due_from, now)).length;
+
+  // Nothing assigned: the usual home page, with one line saying why.
+  if (!loading && !error && runs.length === 0) {
+    return (
+      <HomeContent
+        notice={
+          <div
+            role="status"
+            className="border-b border-neutral-200 bg-neutral-900 px-4 py-2.5 text-center text-xs text-white"
+          >
+            <span className="font-bold uppercase tracking-widest text-[#ffe500]">No deliveries assigned to you yet.</span>{" "}
+            This page becomes your run list as soon as the manager assigns one.{" "}
+            <button
+              type="button"
+              disabled={checking}
+              onClick={() => {
+                setChecking(true);
+                void load(true).finally(() => setChecking(false));
+              }}
+              className="cursor-pointer bg-transparent p-0 font-bold text-white underline disabled:opacity-60"
+            >
+              {checking ? "Checking…" : "Check now"}
+            </button>
+          </div>
+        }
+      />
+    );
+  }
 
   return (
     <PortalShell kicker="Rider · Field interface" title="My runs">

@@ -1,5 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { ROLE_LABEL, canAccess, homeForRole, homeLabel, staffMfaRequired } from "./roles";
+import {
+  ROLE_LABEL,
+  canAccess,
+  homeForRole,
+  homeLabel,
+  staffMfaRequired,
+  isStaffRole,
+  canPlaceStaffOrders,
+  STAFF_ORDER_PATH,
+} from "./roles";
 
 describe("canAccess (route-guard logic, audit T-RBAC)", () => {
   it("allows a role present in the allow-list", () => {
@@ -70,5 +79,33 @@ describe("homeLabel (the way back from public pages)", () => {
     expect(homeLabel("customer")).toBe("My orders");
     expect(homeLabel("rider")).toBe("Dashboard");
     expect(homeLabel("assistant_manager")).toBe("Dashboard");
+  });
+});
+
+describe("staff do not order from the shop", () => {
+  it("treats every role except customer as staff", () => {
+    for (const role of ["rider", "kitchen", "assistant_manager", "manager", "admin"] as const) {
+      expect(isStaffRole(role)).toBe(true);
+    }
+    expect(isStaffRole("customer")).toBe(false);
+  });
+
+  it("lets a visitor with no account keep ordering", () => {
+    expect(isStaffRole(null)).toBe(false);
+    expect(isStaffRole(undefined)).toBe(false);
+  });
+
+  it("lets the manager, the assistant manager and the admin order for staff, and nobody else", () => {
+    expect(canPlaceStaffOrders("manager")).toBe(true);
+    expect(canPlaceStaffOrders("assistant_manager")).toBe(true);
+    expect(canPlaceStaffOrders("admin")).toBe(true);
+    expect(canPlaceStaffOrders("rider")).toBe(false);
+    expect(canPlaceStaffOrders("kitchen")).toBe(false);
+    expect(canPlaceStaffOrders("customer")).toBe(false);
+    expect(canPlaceStaffOrders(null)).toBe(false);
+  });
+
+  it("sends them to the staff order tab of the manager page", () => {
+    expect(STAFF_ORDER_PATH).toBe("/manager?tab=staff-order");
   });
 });

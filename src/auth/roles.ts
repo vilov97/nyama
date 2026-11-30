@@ -66,3 +66,20 @@ export const ROLE_LABEL: Record<AppRole, string> = {
 export function homeLabel(role: AppRole | null | undefined): string {
   return role === "customer" ? "My orders" : "Dashboard";
 }
+
+/**
+ * Staff do not order from the shop. A manager or an assistant manager places
+ * the order for them (place_order_for_staff). The database enforces this in
+ * place_order(); here it decides which buttons are worth showing.
+ */
+export function isStaffRole(role: AppRole | null | undefined): boolean {
+  return role != null && role !== "customer";
+}
+
+/** Who can place an order on behalf of a member of staff. */
+export function canPlaceStaffOrders(role: AppRole | null | undefined): boolean {
+  return role === "assistant_manager" || role === "manager" || role === "admin";
+}
+
+/** Where a manager or assistant manager places an order for a member of staff. */
+export const STAFF_ORDER_PATH = "/manager?tab=staff-order";

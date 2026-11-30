@@ -1,11 +1,12 @@
 # Manager portal: staff, inventory, money
 
-`/manager` has five sections. An assistant manager gets the first three.
+`/manager` has six sections. An assistant manager gets the first four.
 
 | Section | Manager, admin | Assistant manager |
 |---|---|---|
 | Dispatch (see `dispatch-map.md`) | yes | yes |
 | Orders | yes | yes |
+| Staff order (see `staff-orders.md`) | yes | yes |
 | Inventory | yes | yes |
 | Money | yes | no |
 | Staff | yes | no |

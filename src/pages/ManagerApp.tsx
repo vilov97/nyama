@@ -6,6 +6,7 @@ import DispatchBoard from "./DispatchBoard";
 import StaffPanel from "./manager/StaffPanel";
 import InventoryPanel from "./manager/InventoryPanel";
 import FinancePanel from "./manager/FinancePanel";
+import StaffOrderPanel from "./manager/StaffOrderPanel";
 import PortalShell, { Card, Empty, portalErrorCls, tdCls, thCls } from "../auth/PortalShell";
 import { dueLabel } from "../lib/checkout";
 import { errorText } from "../lib/errors";
@@ -20,6 +21,8 @@ type Order = {
   created_at: string;
   due_from: string;
   due_by: string;
+  /** Set when a manager or assistant manager entered the order for a member of staff. */
+  placed_by: string | null;
 };
 
 /** Orders that are finished one way or another: no deadline left to show. */
@@ -34,20 +37,22 @@ type ShiftRow = {
   riders_rostered: number;
 };
 
-type TabId = "dispatch" | "orders" | "inventory" | "money" | "staff";
+type TabId = "dispatch" | "orders" | "staff-order" | "inventory" | "money" | "staff";
 
 const TABS: Array<{ id: TabId; label: string; managerOnly: boolean }> = [
   { id: "dispatch", label: "Dispatch", managerOnly: false },
   { id: "orders", label: "Orders", managerOnly: false },
+  { id: "staff-order", label: "Staff order", managerOnly: false },
   { id: "inventory", label: "Inventory", managerOnly: false },
   { id: "money", label: "Money", managerOnly: true },
   { id: "staff", label: "Staff", managerOnly: true },
 ];
 
 /**
- * Manager portal: dispatch, orders, inventory, the financial report and staff.
+ * Manager portal: dispatch, orders, staff orders, inventory, the financial
+ * report and staff.
  *
- * An assistant manager gets the first three. Money and Staff are for the
+ * An assistant manager gets the first four. Money and Staff are for the
  * manager and the admin; the database refuses those calls from anyone else,
  * so the hidden tabs are not what keeps them out.
  */
@@ -76,7 +81,7 @@ export default function ManagerApp() {
         sb.from("orders").select("id", { count: "exact", head: true }).eq("status", "pending"),
         sb.from("deliveries").select("id", { count: "exact", head: true })
           .in("status", ["assigned", "picked_up"]),
-        sb.from("orders").select("id, receiver, fulfilment, status, total_ksh, is_paid, created_at, due_from, due_by")
+        sb.from("orders").select("id, receiver, fulfilment, status, total_ksh, is_paid, created_at, due_from, due_by, placed_by")
           .order("created_at", { ascending: false }).limit(25),
         sb.from("shift_board").select("shift_code, label, is_current, managers_rostered, kitchen_rostered, riders_rostered"),
       ]);
@@ -216,7 +221,14 @@ export default function ManagerApp() {
                     return (
                       <tr key={o.id}>
                         <td className={`${tdCls} font-mono`}>#{o.id.slice(0, 6)}</td>
-                        <td className={tdCls}>{o.receiver || "—"}</td>
+                        <td className={tdCls}>
+                          {o.receiver || "—"}
+                          {o.placed_by && (
+                            <span className="ml-2 bg-neutral-900 px-1.5 py-0.5 text-[0.55rem] font-bold uppercase tracking-widest text-[#ffe500]">
+                              Staff
+                            </span>
+                          )}
+                        </td>
                         <td className={tdCls}>{o.fulfilment === "pickup" ? "Pickup" : "Delivery"}</td>
                         <td className={tdCls}>{o.status.replace("_", " ")}</td>
                         <td
@@ -241,6 +253,8 @@ export default function ManagerApp() {
           )}
         </Card>
       )}
+
+      {tab === "staff-order" && <StaffOrderPanel onPlaced={() => void load()} />}
 
       {tab === "inventory" && <InventoryPanel />}
       {tab === "money" && isManager && <FinancePanel />}
