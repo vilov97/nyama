@@ -1,6 +1,6 @@
 # Demo accounts
 
-Six logins for trying the system by hand, one per role. Passwords are
+Five logins for trying the system by hand, one per working role. Passwords are
 not kept in this repo; the owner has them.
 
 | Role | Email | Signs in at | Lands on | Notes |
@@ -10,17 +10,20 @@ not kept in this repo; the owner has them.
 | Rider | `demo-rider@kwamaiko.test` | `/staff/login` | `/ride` | Rostered on all shifts; sees runs once a manager assigns them |
 | Assistant manager | `demo-assistant@kwamaiko.test` | `/staff/login` | `/manager` | No Money or Staff tab |
 | Manager | `demo-manager@kwamaiko.test` | `/staff/login` | `/manager` | Rostered on all shifts; **skips the authenticator** (`mfa_exempt`) |
-| Admin | `demo-admin@kwamaiko.test` | `/staff/login` | `/mfa-enroll` the first time, then `/admin` | **Full admin rights.** Not exempt: sets up an authenticator on first sign-in and needs a code every time after |
 
 The customer, rider and assistant manager were made again on 2026-11-30, at the
 owner's request, after the earlier test accounts had been cleared out (see the
 sections below). They are new accounts with new passwords, not the old ones
 restored.
 
-The demo admin was added the same day, also at the owner's request. It is a
-second full admin beside the owner's own account, so it is the first one to
-remove when testing is over. `/admin` always needs an authenticator code; no
-admin can be exempted, whatever flag the account carries.
+There is no demo admin, and there must not be one: the owner's own account is
+the only admin. A `demo-admin@kwamaiko.test` existed for a short time on
+2026-11-30 and was deleted the same day, before anyone had signed in with it.
+`/admin` always needs an authenticator code; no admin can be exempted, whatever
+flag the account carries.
+
+To check: `select count(*) from public.profiles where role = 'admin';`
+(expected: 1).
 
 ## A full pass through the system
 
@@ -84,7 +87,7 @@ are kept, with the account named as text (`details.actor_email`) because the
 account they pointed to is gone.
 
 Accounts now: the owner (admin), the staff and customers registered in the
-app, and the six demo logins in the table above.
+app, and the five demo logins in the table above.
 
 ## Removing them
 
