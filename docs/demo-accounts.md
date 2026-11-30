@@ -39,10 +39,6 @@ Riders and assistant managers are added by the manager under `/manager` →
 Staff; the admin can also add kitchen staff and managers from `/admin`. See
 `manager-ops.md`.
 
-The `rbac-manager@kwamaiko.test` fixture was switched off on 2026-11-30 (not
-deleted: orders and audit rows refer to it). It cannot sign in. The admin can
-switch it back on from `/admin`.
-
 ## Demo riders removed
 
 `demo-rider@kwamaiko.test` and `rbac-rider@kwamaiko.test` were deleted on
@@ -69,8 +65,17 @@ orders could be, by hand. To throw the copy away:
 delete from archive.removed_records where batch = 'test-customers-2026-11-24';
 ```
 
-Still present from the access-control fixtures: `rbac-kitchen@kwamaiko.test`
-(active) and `rbac-manager@kwamaiko.test` (switched off).
+## Last test accounts removed
+
+`rbac-kitchen@kwamaiko.test` and `rbac-manager@kwamaiko.test` were deleted on
+2026-11-24 at the owner's request. No `rbac-*` account is left; older documents
+that name them (`kitchen-role-verification.md`, `staff-mfa.md`) describe checks
+made while they existed. Four old audit rows that the test manager had made
+are kept, with the account named as text (`details.actor_email`) because the
+account they pointed to is gone.
+
+Accounts now: the owner (admin), the staff and customers registered in the
+app, and the two demo logins in the table above.
 
 ## Removing them
 
