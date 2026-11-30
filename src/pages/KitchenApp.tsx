@@ -1,7 +1,9 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getSupabase } from "../lib/supabase";
 import PortalShell, { portalErrorCls, smallBtnCls } from "../auth/PortalShell";
 import { errorText } from "../lib/errors";
+import { sameData, useAutoRefresh } from "../lib/autoRefresh";
+import UpdatedNote from "../components/UpdatedNote";
 import { dueLabel, shopTime, type DueTone, type Fulfilment, type Substitution } from "../lib/checkout";
 
 type CookStatus = "pending" | "accepted" | "preparing" | "ready" | "done";
@@ -66,26 +68,57 @@ export default function KitchenApp() {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab>("now");
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError(null);
+  const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
+  /** The last background check got no answer: what is on screen may be old. */
+  const [stale, setStale] = useState(false);
+  /** Only the newest request may change the screen; an older answer arriving late is dropped. */
+  const requestNo = useRef(0);
+  /** The message on screen is about a failed load, so the next good load may remove it. */
+  const loadFailed = useRef(false);
+
+  // `quiet` is the background check: it must not blank the queue to "Loading…"
+  // under a cook who is reading it, nor put a passing network error on screen.
+  const load = useCallback(async (quiet = false) => {
+    const mine = ++requestNo.current;
+    if (!quiet) {
+      setLoading(true);
+      setError(null);
+      loadFailed.current = false;
+    }
     try {
       const { data, error: qErr } = await getSupabase()
         .from("kitchen_queue")
         .select(QUEUE_COLUMNS)
         .order("due_by", { ascending: true });
       if (qErr) throw qErr;
-      setOrders((data ?? []) as unknown as QueueOrder[]);
+      if (mine !== requestNo.current) return;
+      const next = (data ?? []) as unknown as QueueOrder[];
+      setOrders((prev) => (sameData(prev, next) ? prev : next));
+      setUpdatedAt(new Date());
+      setStale(false);
+      if (loadFailed.current) {
+        loadFailed.current = false;
+        setError(null);
+      }
     } catch (e) {
-      setError(errorText(e, "Could not load the kitchen queue."));
+      if (mine !== requestNo.current) return;
+      if (quiet) {
+        setStale(true);
+      } else {
+        loadFailed.current = true;
+        setError(errorText(e, "Could not load the kitchen queue."));
+      }
     } finally {
-      setLoading(false);
+      if (!quiet) setLoading(false);
     }
   }, []);
 
   useEffect(() => {
     void load();
   }, [load]);
+
+  // New orders, and orders a manager changed or sent back, appear by themselves.
+  useAutoRefresh(() => load(true), loading || busyId !== null);
 
   const groups = useMemo(() => {
     const cooking = orders.filter((o) => o.cook_status !== "ready");
@@ -162,6 +195,9 @@ export default function KitchenApp() {
         >
           Refresh
         </button>
+      </div>
+      <div className="-mt-2 mb-4">
+        <UpdatedNote at={updatedAt} stale={stale} />
       </div>
 
       {loading ? (

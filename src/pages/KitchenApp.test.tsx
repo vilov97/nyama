@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 
 type Row = Record<string, unknown>;
@@ -9,6 +9,12 @@ let queue: Row[] = [];
 let selected: string[] = [];
 let rpcCalls: Array<{ name: string; args: Row }> = [];
 let failNextRpc: string | null = null;
+let reads = 0;
+/** When true, the queue cannot be read: the connection is down. */
+let offline = false;
+/** When set, the next read waits until the test lets it answer, with the rows as they were when it was sent. */
+let holdNextRead = false;
+let releaseHeld: () => void = () => undefined;
 
 const client = {
   from(table: string) {
@@ -18,7 +24,18 @@ const client = {
       selected.push(columns);
       return q;
     };
-    q.order = () => Promise.resolve({ data: queue.map((r) => ({ ...r })), error: null });
+    q.order = () => {
+      reads += 1;
+      if (offline) return Promise.resolve({ data: null, error: { message: "Failed to fetch" } });
+      const data = queue.map((r) => ({ ...r }));
+      if (holdNextRead) {
+        holdNextRead = false;
+        return new Promise((resolve) => {
+          releaseHeld = () => resolve({ data, error: null });
+        });
+      }
+      return Promise.resolve({ data, error: null });
+    };
     return q;
   },
   rpc(name: string, args: Row) {
@@ -47,6 +64,8 @@ vi.mock("../auth/AuthProvider", () => ({
 }));
 
 import KitchenApp from "./KitchenApp";
+import { AUTO_REFRESH_MS } from "../lib/autoRefresh";
+import { shopTime } from "../lib/checkout";
 
 // Monday 30 Nov 2026, 12:00 in Nairobi.
 const NOW = new Date("2026-11-30T09:00:00Z");
@@ -83,11 +102,15 @@ beforeEach(() => {
   selected = [];
   rpcCalls = [];
   failNextRpc = null;
+  reads = 0;
+  offline = false;
+  holdNextRead = false;
 });
 
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
+  vi.restoreAllMocks();
 });
 
 const renderKitchen = async () => {
@@ -144,5 +167,121 @@ describe("KitchenApp: orders sent back by the manager", () => {
     failNextRpc = "This order was cancelled.";
     fireEvent.click(screen.getAllByRole("button", { name: "Mark ready" })[0]!);
     expect(await screen.findByText("This order was cancelled.")).toBeTruthy();
+  });
+});
+
+describe("KitchenApp: keeping itself up to date", () => {
+  /** Opens the kitchen and hands back its repeating check, to run as the clock would. */
+  const openWithClock = async () => {
+    const timers = vi.spyOn(window, "setInterval");
+    await renderKitchen();
+    const tick = timers.mock.calls.find(([, ms]) => ms === AUTO_REFRESH_MS)?.[0] as () => void;
+    expect(tick).toBeTypeOf("function");
+    return async () => {
+      await act(async () => tick());
+    };
+  };
+
+  it("shows a new order without anyone pressing Refresh", async () => {
+    const tick = await openWithClock();
+    expect(reads).toBe(1);
+
+    queue.push(row({ order_id: "dddddd-4", receiver: "Kamau", cook_status: "pending" }));
+    await tick();
+
+    expect(await screen.findByText("for Kamau")).toBeTruthy();
+    expect(reads).toBe(2);
+    expect(screen.getByRole("button", { name: /^Cook now/ }).textContent).toContain("3");
+  });
+
+  it("does not blank the queue while it checks", async () => {
+    const tick = await openWithClock();
+    holdNextRead = true;
+    await tick();
+
+    // The check is out and unanswered: the cook still sees the orders.
+    expect(screen.queryByText("Loading…")).toBeNull();
+    expect(screen.getByText("for Njoroge")).toBeTruthy();
+    await act(async () => releaseHeld());
+  });
+
+  it("takes an order off the list when the manager cancelled it elsewhere", async () => {
+    const tick = await openWithClock();
+    queue = queue.filter((r) => r.order_id !== "aaaaaa-1");
+    await tick();
+
+    await waitFor(() => expect(screen.queryByText("for Njoroge")).toBeNull());
+    expect(screen.getByText("for Wanjiru")).toBeTruthy();
+  });
+
+  it("says when it last updated", async () => {
+    await openWithClock();
+    expect(screen.getByText(`Updates by itself · last at ${shopTime(NOW)}`)).toBeTruthy();
+  });
+
+  it("says so when the connection is lost, keeps the orders, and recovers", async () => {
+    const tick = await openWithClock();
+
+    offline = true;
+    vi.setSystemTime(new Date(NOW.getTime() + 20_000));
+    await tick();
+    const warning = await screen.findByRole("status");
+    expect(warning.textContent).toBe(`Not updated since ${shopTime(NOW)}. Check the connection. Still trying.`);
+    expect(screen.getByText("for Njoroge")).toBeTruthy();
+    // A failed background check is not an error the cook has to act on.
+    expect(screen.queryByText("Could not load the kitchen queue.")).toBeNull();
+
+    offline = false;
+    const later = new Date(NOW.getTime() + 60_000);
+    vi.setSystemTime(later);
+    await tick();
+    await waitFor(() => expect(screen.queryByRole("status")).toBeNull());
+    expect(screen.getByText(`Updates by itself · last at ${shopTime(later)}`)).toBeTruthy();
+  });
+
+  it("removes a failed first load's message once a later check succeeds", async () => {
+    offline = true;
+    const timers = vi.spyOn(window, "setInterval");
+    render(
+      <MemoryRouter>
+        <KitchenApp />
+      </MemoryRouter>
+    );
+    expect(await screen.findByText("Failed to fetch")).toBeTruthy();
+    const tick = timers.mock.calls.find(([, ms]) => ms === AUTO_REFRESH_MS)?.[0] as () => void;
+
+    offline = false;
+    await act(async () => tick());
+
+    expect(await screen.findByText("for Njoroge")).toBeTruthy();
+    expect(screen.queryByText("Failed to fetch")).toBeNull();
+  });
+
+  it("keeps a refused update on screen through the next check", async () => {
+    const tick = await openWithClock();
+    failNextRpc = "This order was cancelled.";
+    fireEvent.click(screen.getAllByRole("button", { name: "Mark ready" })[0]!);
+    expect(await screen.findByText("This order was cancelled.")).toBeTruthy();
+
+    await tick();
+    expect(reads).toBeGreaterThanOrEqual(2);
+    expect(screen.getByText("This order was cancelled.")).toBeTruthy();
+  });
+
+  it("does not let a slow old answer undo what the cook just did", async () => {
+    queue = [queue[0]!];
+    const tick = await openWithClock();
+
+    // A background check goes out and is slow to answer…
+    holdNextRead = true;
+    await tick();
+    // …meanwhile the cook marks the order ready, and the queue is read again.
+    fireEvent.click(screen.getByRole("button", { name: "Mark ready" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: /^Ready/ }).textContent).toContain("1"));
+
+    // The slow answer, from before the change, arrives last. It must be ignored.
+    await act(async () => releaseHeld());
+    expect(screen.getByRole("button", { name: /^Ready/ }).textContent).toContain("1");
+    expect(screen.getByRole("button", { name: /^Cook now/ }).textContent).toContain("0");
   });
 });

@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type * as LeafletNs from "leaflet";
 import { getSupabase } from "../lib/supabase";
 import { errorText } from "../lib/errors";
+import { sameData, useAutoRefresh } from "../lib/autoRefresh";
+import UpdatedNote from "../components/UpdatedNote";
 import {
   DEPOT,
   capacityLabel,
@@ -140,9 +142,23 @@ export default function DispatchBoard() {
   const layerRef = useRef<LeafletNs.LayerGroup | null>(null);
   const LRef = useRef<typeof LeafletNs | null>(null);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError(null);
+  const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
+  /** The last background check got no answer: what is on screen may be old. */
+  const [stale, setStale] = useState(false);
+  /** Only the newest request may change the board; an older answer arriving late is dropped. */
+  const requestNo = useRef(0);
+  /** The message on screen is about a failed load, so the next good load may remove it. */
+  const loadFailed = useRef(false);
+
+  // `quiet` is the background check: no "Refreshing…", no passing network
+  // error on screen, and nothing redrawn when the answer is what is already shown.
+  const load = useCallback(async (quiet = false) => {
+    const mine = ++requestNo.current;
+    if (!quiet) {
+      setLoading(true);
+      setError(null);
+      loadFailed.current = false;
+    }
     try {
       const sb = getSupabase();
       const [ordersRes, routesRes, staffRes, assignRes] = await Promise.all([
@@ -166,12 +182,22 @@ export default function DispatchBoard() {
       ]);
       const firstErr = [ordersRes, routesRes, staffRes, assignRes].map((r) => r.error).find(Boolean);
       if (firstErr) throw firstErr;
+      if (mine !== requestNo.current) return;
 
       const nextOrders = (ordersRes.data as DeliveryOrder[]) ?? [];
-      setOrders(nextOrders);
-      setRoutes((routesRes.data as Route[]) ?? []);
-      setStaff((staffRes.data as Staff[]) ?? []);
-      setAssignments((assignRes.data as Assignment[]) ?? []);
+      const nextRoutes = (routesRes.data as Route[]) ?? [];
+      const nextStaff = (staffRes.data as Staff[]) ?? [];
+      const nextAssignments = (assignRes.data as Assignment[]) ?? [];
+      setOrders((prev) => (sameData(prev, nextOrders) ? prev : nextOrders));
+      setRoutes((prev) => (sameData(prev, nextRoutes) ? prev : nextRoutes));
+      setStaff((prev) => (sameData(prev, nextStaff) ? prev : nextStaff));
+      setAssignments((prev) => (sameData(prev, nextAssignments) ? prev : nextAssignments));
+      setUpdatedAt(new Date());
+      setStale(false);
+      if (loadFailed.current) {
+        loadFailed.current = false;
+        setError(null);
+      }
 
       const customerIds = [...new Set(nextOrders.map((o) => o.customer_id))];
       if (customerIds.length > 0) {
@@ -179,22 +205,34 @@ export default function DispatchBoard() {
           .from("profiles")
           .select("id, full_name, phone, drop_address")
           .in("id", customerIds);
+        if (mine !== requestNo.current) return;
         const map: Record<string, CustomerProfile> = {};
         ((profs as CustomerProfile[]) ?? []).forEach((p) => {
           map[p.id] = p;
         });
-        setProfiles(map);
+        setProfiles((prev) => (sameData(prev, map) ? prev : map));
       }
     } catch (e) {
-      setError(errorText(e, "Could not load the dispatch board."));
+      if (mine !== requestNo.current) return;
+      if (quiet) {
+        setStale(true);
+      } else {
+        loadFailed.current = true;
+        setError(errorText(e, "Could not load the dispatch board."));
+      }
     } finally {
-      setLoading(false);
+      if (!quiet) setLoading(false);
     }
   }, []);
 
   useEffect(() => {
     void load();
   }, [load]);
+
+  // New deliveries, and what the kitchen and the riders do, appear by
+  // themselves. Not while an order is being edited or sent back: the manager
+  // is typing, and the board must not move under them.
+  useAutoRefresh(() => load(true), loading || busy || editingId !== null || returning);
 
   const now = new Date();
   const today = shopDate(now);
@@ -494,6 +532,9 @@ export default function DispatchBoard() {
             customer to edit the order, move it to another rider or send it back to the kitchen.
             Pins show where to deliver. No live tracking.
           </p>
+          <div className="mt-1">
+            <UpdatedNote at={updatedAt} stale={stale} />
+          </div>
         </div>
         <button
           onClick={() => void load()}

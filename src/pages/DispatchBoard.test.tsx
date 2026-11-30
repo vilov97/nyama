@@ -14,6 +14,12 @@ let tables: Record<string, Row[]> = {};
 let failNextWrite: string | null = null;
 let failNextRpc: string | null = null;
 let rpcCalls: Array<{ name: string; args: Row }> = [];
+/** How many times each table was read. */
+let reads: Record<string, number> = {};
+/** When true, nothing can be read: the connection is down. */
+let offline = false;
+/** How many times the map's pins were wiped and drawn again. */
+let redraws = 0;
 
 const SLOTS = [
   { slot_date: "2026-11-30", window_code: "w1500", shift_code: "afternoon", starts_at: "2026-11-30T12:00:00Z",
@@ -147,6 +153,10 @@ function makeClient() {
           const gone = new Set(matching());
           tables[table] = (tables[table] ?? []).filter((r) => !gone.has(r));
         }
+        if (action === "select") {
+          reads[table] = (reads[table] ?? 0) + 1;
+          if (offline) return Promise.resolve({ data: null, error: { message: "Failed to fetch" } }).then(resolve);
+        }
         // Copies, as the real client gives: a later write must not change what a screen already read.
         const data = action === "select" ? matching().map((r) => ({ ...r })) : null;
         return Promise.resolve({ data, error: null }).then(resolve);
@@ -229,6 +239,7 @@ const fakeLeaflet = () => {
       group.addTo = () => group;
       group.clearLayers = () => {
         pins = [];
+        redraws += 1;
       };
       return group;
     },
@@ -317,6 +328,8 @@ const seed = (): Record<string, Row[]> => ({
 });
 
 import DispatchBoard from "./DispatchBoard";
+import { AUTO_REFRESH_MS } from "../lib/autoRefresh";
+import { shopTime } from "../lib/checkout";
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
@@ -325,6 +338,9 @@ beforeEach(() => {
   failNextWrite = null;
   failNextRpc = null;
   rpcCalls = [];
+  reads = {};
+  offline = false;
+  redraws = 0;
   mapTaps = [];
   mapViews = [];
   pins = [];
@@ -1174,5 +1190,100 @@ describe("DispatchBoard: returning an order to the kitchen", () => {
     await renderBoard();
     expect(within(await openSheet("Wanjiru")).getByText("Give to a rider")).toBeTruthy();
     expect(within(await openSheet("Njoroge")).getByText("Move to another rider")).toBeTruthy();
+  });
+});
+
+describe("DispatchBoard: keeping itself up to date", () => {
+  /** Opens the board and hands back its repeating check, to run as the clock would. */
+  const openWithClock = async () => {
+    const timers = vi.spyOn(window, "setInterval");
+    await renderBoard();
+    await waitFor(() => expect(pins.length).toBeGreaterThan(0));
+    const tick = timers.mock.calls.find(([, ms]) => ms === AUTO_REFRESH_MS)?.[0] as () => void;
+    expect(tick).toBeTypeOf("function");
+    return async () => {
+      await act(async () => tick());
+    };
+  };
+
+  it("shows a delivery that was just ordered, without anyone pressing Refresh", async () => {
+    const tick = await openWithClock();
+    expect(riderBox("Kamau")).toBeNull();
+
+    tables.orders!.push(order({ id: "o9", receiver: "Kamau", drop_address: "Kilimani Rd 9" }));
+    await tick();
+
+    await waitFor(() => expect(riderBox("Kamau")).not.toBeNull());
+    expect(reads.orders).toBe(2);
+  });
+
+  it("shows that the kitchen finished an order", async () => {
+    const tick = await openWithClock();
+    const wanjiru = tables.orders!.find((o) => o.id === "o2")!;
+    expect(wanjiru.cook_status).toBe("preparing");
+
+    Object.assign(wanjiru, { cook_status: "ready" });
+    const before = redraws;
+    await tick();
+
+    // The board drew itself again from the new answer.
+    await waitFor(() => expect(redraws).toBeGreaterThan(before));
+  });
+
+  it("does not redraw the map or say Refreshing when nothing changed", async () => {
+    const tick = await openWithClock();
+    const before = redraws;
+
+    await tick();
+    await tick();
+
+    expect(reads.orders).toBe(3);
+    expect(redraws).toBe(before);
+    expect(screen.getByRole("button", { name: "Refresh" })).toBeTruthy();
+    expect(screen.queryByText("Refreshing…")).toBeNull();
+  });
+
+  it("leaves an open customer open", async () => {
+    const tick = await openWithClock();
+    await tapPin("Wanjiru");
+    expect(await screen.findByRole("button", { name: "Edit order for Wanjiru" })).toBeTruthy();
+
+    tables.orders!.push(order({ id: "o9", receiver: "Kamau", drop_address: "Kilimani Rd 9" }));
+    await tick();
+
+    await waitFor(() => expect(riderBox("Kamau")).not.toBeNull());
+    expect(screen.getByRole("button", { name: "Edit order for Wanjiru" })).toBeTruthy();
+  });
+
+  it("waits while an order is being edited", async () => {
+    const tick = await openWithClock();
+    await tapPin("Wanjiru");
+    const dialog = await openEdit("Wanjiru");
+    fireEvent.change(within(dialog).getByLabelText("Receiver"), { target: { value: "Wanjiru M." } });
+    const before = reads.orders;
+
+    await tick();
+
+    expect(reads.orders).toBe(before);
+    expect((within(dialog).getByLabelText("Receiver") as HTMLInputElement).value).toBe("Wanjiru M.");
+  });
+
+  it("says when it last updated", async () => {
+    await openWithClock();
+    expect(screen.getByText(`Updates by itself · last at ${shopTime(NOW)}`)).toBeTruthy();
+  });
+
+  it("says so when the connection is lost, keeps the board, and recovers", async () => {
+    const tick = await openWithClock();
+
+    offline = true;
+    await tick();
+    expect(await screen.findByText(`Not updated since ${shopTime(NOW)}. Check the connection. Still trying.`)).toBeTruthy();
+    expect(riderBox("Wanjiru")).not.toBeNull();
+    expect(screen.queryByText("Failed to fetch")).toBeNull();
+
+    offline = false;
+    await tick();
+    await waitFor(() => expect(screen.queryByText(/Not updated since/)).toBeNull());
   });
 });
