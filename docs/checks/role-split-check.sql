@@ -6,16 +6,20 @@
 -- to do, and returns one row per attempt with ok = true or false.
 --
 -- Nothing is kept: every attempt runs inside a block that is rolled back.
--- It uses the accounts in docs/demo-accounts.md; change the ids at the top if
--- those accounts are removed.
+-- It uses the accounts in docs/demo-accounts.md and whichever rider holds the
+-- most deliveries. Two rider rows need a second rider holding a delivery; with
+-- only one rider they say "not checked".
 --
--- Last run 2026-11-24: 48 rows, all ok. See docs/role-split.md.
+-- Whole file last run 2026-11-24: 48 rows, all ok (there were two riders then).
+-- The demo riders were removed later that day; the rider section was run again
+-- with the one rider left: 11 rows, all ok, 2 of them "not checked".
+-- See docs/role-split.md.
 
 create or replace function pg_temp.split_check() returns table(who text, rule text, got text, want text, ok boolean)
 language plpgsql as $f$
 declare
   res jsonb := '[]'::jsonb;
-  cust_a uuid; noclaim uuid; rider1 uuid := 'dce74e4d-3683-4a1a-8269-facc3017009c'; rider2 uuid := 'cf0884a3-aeaa-487c-98f6-ef8f5ed978f9';
+  cust_a uuid; noclaim uuid; rider1 uuid; rider2 uuid;
   kitchen uuid := 'b14f3376-597d-4b1c-9afa-11e55252d985'; mgr uuid := '66fd3090-95e1-4454-bee4-d7b9afd4235d'; adm uuid := '1bd3d015-9838-4d77-9cbe-faf17c2f97d0'; asst uuid;
   all_orders bigint; a_orders bigint; a_items bigint; nc_orders bigint; all_profiles bigint; r1_deliv bigint; other_deliv uuid; own_deliv uuid; a_order uuid; item uuid;
   n bigint; m bigint; msg text; t text;
@@ -23,6 +27,10 @@ begin
   select id into cust_a from auth.users where email = 'rbac-customer-a@kwamaiko.test';
   select id into noclaim from auth.users where email = 'customer-without-role@example.test';
   select id into asst from auth.users where email = 'assistant-manager@example.test';
+  -- The rider with the most deliveries in hand, and any second rider.
+  select p.id into rider1 from public.profiles p where p.role = 'rider' and p.is_active
+   order by (select count(*) from public.deliveries d where d.rider_id = p.id) desc, p.id limit 1;
+  select p.id into rider2 from public.profiles p where p.role = 'rider' and p.id <> rider1 order by p.id limit 1;
   select count(*) into all_orders from public.orders;
   select count(*) into a_orders from public.orders where customer_id = cust_a;
   select count(*) into nc_orders from public.orders where customer_id = noclaim;
@@ -106,12 +114,18 @@ begin
     res := res || jsonb_build_object('who','rider','rule','order lines read directly','got',n::text,'want','0');
     select count(*) into n from public.profiles;
     res := res || jsonb_build_object('who','rider','rule','profiles visible','got',n::text,'want','1');
-    begin update public.deliveries set rider_id = rider2 where id = own_deliv; get diagnostics n = row_count; t := n || ' rows'; exception when others then t := 'refused ' || sqlstate; end;
-    res := res || jsonb_build_object('who','rider','rule','hand an own delivery to another rider','got',t,'want','0 rows | refused');
-    begin update public.deliveries set rider_id = rider1 where id = other_deliv; get diagnostics n = row_count; t := n || ' rows'; exception when others then t := 'refused ' || sqlstate; end;
-    res := res || jsonb_build_object('who','rider','rule','take another rider''s delivery','got',t,'want','0 rows | refused');
-    begin perform public.rider_advance(other_deliv, 'picked_up'); t := 'ran'; exception when others then t := 'refused ' || sqlstate; end;
-    res := res || jsonb_build_object('who','rider','rule','mark another rider''s delivery picked up','got',t,'want','refused');
+    begin update public.deliveries set rider_id = coalesce(rider2, mgr) where id = own_deliv; get diagnostics n = row_count; t := n || ' rows'; exception when others then t := 'refused ' || sqlstate; end;
+    res := res || jsonb_build_object('who','rider','rule','hand an own delivery to someone else','got',t,'want','0 rows | refused');
+    if other_deliv is null then
+      -- Needs a second rider holding a delivery. With one rider there is nothing to try.
+      res := res || jsonb_build_object('who','rider','rule','take another rider''s delivery','got','not checked: no second rider with a delivery','want','not checked: no second rider with a delivery');
+      res := res || jsonb_build_object('who','rider','rule','mark another rider''s delivery picked up','got','not checked: no second rider with a delivery','want','not checked: no second rider with a delivery');
+    else
+      begin update public.deliveries set rider_id = rider1 where id = other_deliv; get diagnostics n = row_count; t := n || ' rows'; exception when others then t := 'refused ' || sqlstate; end;
+      res := res || jsonb_build_object('who','rider','rule','take another rider''s delivery','got',t,'want','0 rows | refused');
+      begin perform public.rider_advance(other_deliv, 'picked_up'); t := 'ran'; exception when others then t := 'refused ' || sqlstate; end;
+      res := res || jsonb_build_object('who','rider','rule','mark another rider''s delivery picked up','got',t,'want','refused');
+    end if;
     begin update public.menu_items set price_ksh = 1 where id = item; get diagnostics n = row_count; t := n || ' rows'; exception when others then t := 'refused ' || sqlstate; end;
     res := res || jsonb_build_object('who','rider','rule','change a price','got',t,'want','0 rows | refused');
     begin perform public.stock_overview(); t := 'ran'; exception when others then t := 'refused ' || sqlstate; end;

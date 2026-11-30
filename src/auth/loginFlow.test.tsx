@@ -24,7 +24,7 @@ const accounts: Record<string, { id: string; password: string; role: string; met
   "demo-manager@kwamaiko.test": { id: "u-manager", password: "pw-manager", role: "manager", meta: { mfa_exempt: true } },
   "real-manager@kwamaiko.test": { id: "u-manager-2", password: "pw-manager-2", role: "manager" },
   "assistant@kwamaiko.test": { id: "u-assistant", password: "pw-assistant", role: "assistant_manager" },
-  "demo-rider@kwamaiko.test": { id: "u-rider", password: "pw-rider", role: "rider" },
+  "rider@kwamaiko.test": { id: "u-rider", password: "pw-rider", role: "rider" },
 };
 
 const fake = {
@@ -384,7 +384,7 @@ describe("two doors: customers and staff", () => {
 
   it("returns staff to the staff sign-in when they sign out", async () => {
     renderAt("/staff/login");
-    await signIn("demo-rider@kwamaiko.test", "pw-rider");
+    await signIn("rider@kwamaiko.test", "pw-rider");
     await screen.findByText("rider page");
 
     fireEvent.click(screen.getByRole("button", { name: /Sign out/i }));
