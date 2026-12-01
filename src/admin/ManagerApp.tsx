@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { getSupabase } from "../lib/supabase";
 import { useAuth } from "../auth/AuthProvider";
@@ -8,6 +8,7 @@ import RosterPanel from "./manager/RosterPanel";
 import InventoryPanel from "./manager/InventoryPanel";
 import FinancePanel from "./manager/FinancePanel";
 import StaffOrderPanel from "./manager/StaffOrderPanel";
+import ShopSetupPanel from "./manager/ShopSetupPanel";
 import PortalShell, { Card, Empty, portalErrorCls, tdCls, thCls } from "../auth/PortalShell";
 import { dueLabel } from "../lib/checkout";
 import { errorText } from "../lib/errors";
@@ -39,7 +40,7 @@ type ShiftRow = {
   riders_rostered: number;
 };
 
-type TabId = "dispatch" | "orders" | "staff-order" | "inventory" | "money" | "staff";
+type TabId = "dispatch" | "orders" | "staff-order" | "inventory" | "money" | "staff" | "setup";
 
 const TABS: Array<{ id: TabId; label: string; managerOnly: boolean }> = [
   { id: "dispatch", label: "Dispatch", managerOnly: false },
@@ -48,14 +49,15 @@ const TABS: Array<{ id: TabId; label: string; managerOnly: boolean }> = [
   { id: "inventory", label: "Inventory", managerOnly: false },
   { id: "money", label: "Money", managerOnly: true },
   { id: "staff", label: "Staff", managerOnly: true },
+  { id: "setup", label: "Shop setup", managerOnly: true },
 ];
 
 /**
  * Manager portal: dispatch, orders, staff orders, inventory, the financial
- * report and staff.
+ * report, staff and shop setup.
  *
- * An assistant manager gets the first four. Money and Staff are for the
- * manager and the admin; the database refuses those calls from anyone else,
+ * An assistant manager gets the first four. Money, Staff and Shop setup are
+ * for the manager and the admin; the database refuses those calls from anyone else,
  * so the hidden tabs are not what keeps them out.
  */
 export default function ManagerApp() {
@@ -66,6 +68,20 @@ export default function ManagerApp() {
   const [params, setParams] = useSearchParams();
   const wanted = params.get("tab");
   const tab: TabId = tabs.find((t) => t.id === wanted)?.id ?? "dispatch";
+
+  // On a phone the tab strip scrolls sideways. When a section opens, bring its
+  // tab into view by moving the strip only, never the page.
+  const tabStrip = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const strip = tabStrip.current;
+    const on = strip?.querySelector<HTMLElement>('[aria-selected="true"]');
+    if (!strip || !on) return;
+    const left = on.offsetLeft - strip.offsetLeft;
+    if (left < strip.scrollLeft) strip.scrollLeft = left;
+    else if (left + on.offsetWidth > strip.scrollLeft + strip.clientWidth) {
+      strip.scrollLeft = left + on.offsetWidth - strip.clientWidth;
+    }
+  }, [tab]);
 
   const [stats, setStats] = useState({ orders: 0, pending: 0, activeRuns: 0 });
   const [orders, setOrders] = useState<Order[]>([]);
@@ -217,6 +233,7 @@ export default function ManagerApp() {
       </div>
 
       <div
+        ref={tabStrip}
         role="tablist"
         aria-label="Manager sections"
         className="mb-6 flex gap-px overflow-x-auto border border-neutral-200 bg-neutral-200"
@@ -310,6 +327,7 @@ export default function ManagerApp() {
           <RosterPanel key={rosterVersion} onChanged={() => void loadShifts()} />
         </>
       )}
+      {tab === "setup" && isManager && <ShopSetupPanel />}
     </PortalShell>
   );
 }

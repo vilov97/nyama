@@ -361,9 +361,9 @@ const tabNames = () => screen.getAllByRole("tab").map((t) => t.textContent);
 const callsTo = (fn: string) => state.calls.filter((c) => c.fn === fn);
 
 describe("manager portal sections", () => {
-  it("gives a manager dispatch, orders, staff orders, inventory, money and staff", () => {
+  it("gives a manager dispatch, orders, staff orders, inventory, money, staff and shop setup", () => {
     open();
-    expect(tabNames()).toEqual(["Dispatch", "Orders", "Staff order", "Inventory", "Money", "Staff"]);
+    expect(tabNames()).toEqual(["Dispatch", "Orders", "Staff order", "Inventory", "Money", "Staff", "Shop setup"]);
     expect(screen.getByText("dispatch board")).toBeTruthy();
   });
 
@@ -383,6 +383,20 @@ describe("manager portal sections", () => {
     expect(await screen.findByText("dispatch board")).toBeTruthy();
     expect(callsTo("finance_report")).toHaveLength(0);
     expect(callsTo("staff_list")).toHaveLength(0);
+    cleanup();
+    open("/manager?tab=setup");
+    expect(await screen.findByText("dispatch board")).toBeTruthy();
+    expect(callsTo("shop_setup")).toHaveLength(0);
+  });
+
+  it("opens shop setup for a manager and for the admin", async () => {
+    open("/manager?tab=setup");
+    await waitFor(() => expect(callsTo("shop_setup")).toHaveLength(1));
+    cleanup();
+    state.role = "admin";
+    open("/manager?tab=setup");
+    await waitFor(() => expect(callsTo("shop_setup")).toHaveLength(2));
+    expect(screen.getByRole("tab", { name: "Shop setup" }).getAttribute("aria-selected")).toBe("true");
   });
 });
 

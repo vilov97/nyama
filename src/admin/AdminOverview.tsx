@@ -45,6 +45,7 @@ export const ADMIN_SHORTCUTS: ReadonlyArray<{ to: string; label: string; note: s
   { to: "/manager?tab=inventory", label: "Inventory", note: "Stock, prices, on and off sale" },
   { to: "/manager?tab=money", label: "Money", note: "Sales report, record payments" },
   { to: "/manager?tab=staff", label: "Staff and roster", note: "Weekly roster, reset a password" },
+  { to: "/manager?tab=setup", label: "Shop setup", note: "Delivery fee, order times, time slots" },
   { to: "/kitchen", label: "Kitchen", note: "The prep queue as the cooks see it" },
   { to: "/shop", label: "Shop", note: "The menu as customers see it" },
 ];

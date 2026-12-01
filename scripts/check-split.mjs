@@ -43,6 +43,8 @@ const STAFF_ONLY = [
   "roster_overview",
   "order_return_to_kitchen",
   "place_order_for_staff",
+  "shop_settings_set",
+  "delivery_window_save",
 ];
 
 const leaks = [];

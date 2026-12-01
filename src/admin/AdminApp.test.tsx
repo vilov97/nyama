@@ -307,6 +307,7 @@ describe("admin shortcuts", () => {
       "/manager?tab=inventory",
       "/manager?tab=money",
       "/manager?tab=staff",
+      "/manager?tab=setup",
       "/kitchen",
       "/shop",
     ]);

@@ -35,8 +35,8 @@ Things to know when reading it:
 
 - Every tile links to the manager tab that deals with it
   (`/manager?tab=orders`, `money`, `staff`, `inventory`).
-- "Go to" lists the working screens: the six manager tabs, the kitchen queue
-  and the shop.
+- "Go to" lists the working screens: the seven manager tabs (Shop setup was
+  added on 2026-12-01, see `shop-setup.md`), the kitchen queue and the shop.
 - For an admin only, the page header (`PortalShell`) carries links between
   Admin, Manager screen and Kitchen screen, so there is a way back.
 
@@ -56,5 +56,7 @@ where an admin is allowed.
 
 ## Not built yet
 
-Shop settings, delivery slots and shift hours, menu editing, refunds, and a
-readable audit trail with names and filters.
+Shift hours (opening hours), menu editing, refunds, and a readable audit
+trail with names and filters.
+
+Built since: shop settings and time slots, see `shop-setup.md`.
