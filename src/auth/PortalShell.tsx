@@ -1,7 +1,17 @@
 import type { ReactNode } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "./AuthProvider";
 import { ROLE_LABEL, loginPathForRole } from "./roles";
+
+/**
+ * The admin may open three staff screens. Without these links the only way
+ * from one to another, and back, is typing the address.
+ */
+const ADMIN_SCREENS: ReadonlyArray<{ to: string; label: string }> = [
+  { to: "/admin", label: "Admin" },
+  { to: "/manager", label: "Manager screen" },
+  { to: "/kitchen", label: "Kitchen screen" },
+];
 
 /** Shared header + layout for the four role portals. */
 export default function PortalShell({
@@ -15,6 +25,7 @@ export default function PortalShell({
 }) {
   const { user, role, roleError, signOutEverywhere } = useAuth();
   const navigate = useNavigate();
+  const { pathname } = useLocation();
 
   const handleSignOut = async () => {
     // Staff go back to the staff door, customers to theirs. Read the role
@@ -50,6 +61,30 @@ export default function PortalShell({
             </button>
           </div>
         </div>
+        {role === "admin" && (
+          <nav aria-label="Admin screens" className="border-t border-neutral-100">
+            <ul className="mx-auto flex max-w-5xl flex-wrap gap-x-5 gap-y-1 px-4 py-2">
+              {ADMIN_SCREENS.map((s) => {
+                const here = pathname === s.to || pathname.startsWith(`${s.to}/`);
+                return (
+                  <li key={s.to}>
+                    <Link
+                      to={s.to}
+                      aria-current={here ? "page" : undefined}
+                      className={`text-[0.65rem] font-bold uppercase tracking-widest no-underline transition-colors ${
+                        here
+                          ? "border-b-2 border-neutral-900 pb-0.5 text-neutral-900"
+                          : "text-neutral-500 hover:text-neutral-900"
+                      }`}
+                    >
+                      {s.label}
+                    </Link>
+                  </li>
+                );
+              })}
+            </ul>
+          </nav>
+        )}
       </header>
       <main className="mx-auto max-w-5xl px-4 py-8">
         <p className="mb-1 text-[0.6rem] font-bold uppercase tracking-[0.15em] text-neutral-400">

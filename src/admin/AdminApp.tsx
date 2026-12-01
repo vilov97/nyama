@@ -11,6 +11,7 @@ import PortalShell, {
 import { ROLE_LABEL } from "../auth/roles";
 import { errorText } from "../lib/errors";
 import StaffPanel from "./manager/StaffPanel";
+import AdminOverview from "./AdminOverview";
 
 type Profile = {
   id: string;
@@ -34,8 +35,9 @@ type AuditRow = {
 const ROLES: AppRole[] = ["customer", "rider", "kitchen", "assistant_manager", "manager", "admin"];
 
 /**
- * Admin panel (audit P-16/17/20): staff registration, role assignment and the
- * full audit trail. Roles and on/off go through staff_set_role() and
+ * Admin panel: the day at a glance with the way to every working screen
+ * (AdminOverview), then staff registration, role assignment and the full
+ * audit trail (audit P-16/17/20). Roles and on/off go through staff_set_role() and
  * staff_set_active(), which write the signed claim as well as the profile, so
  * the two cannot drift apart. The person is signed out and picks the change up
  * at their next sign-in.
@@ -63,7 +65,7 @@ export default function AdminApp() {
       setProfiles((profilesRes.data as Profile[]) ?? []);
       setAudit((auditRes.data as AuditRow[]) ?? []);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not load admin data.");
+      setError(errorText(e, "Could not load admin data."));
     } finally {
       setLoading(false);
     }
@@ -105,7 +107,9 @@ export default function AdminApp() {
   };
 
   return (
-    <PortalShell kicker="Admin · Access control" title="Users & audit trail">
+    <PortalShell kicker="Admin · Control room" title="The shop today">
+      {/* Loads by itself: a problem with the user list below must not hide it, nor the other way round. */}
+      <AdminOverview />
       {error && <div className={portalErrorCls}>{error}</div>}
       {loading ? (
         <p className="py-8 text-center text-xs uppercase tracking-widest text-neutral-400">

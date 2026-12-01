@@ -1210,7 +1210,9 @@ describe("DispatchBoard: keeping itself up to date", () => {
     const tick = await openWithClock();
     expect(riderBox("Kamau")).toBeNull();
 
-    tables.orders!.push(order({ id: "o9", receiver: "Kamau", drop_address: "Kilimani Rd 9" }));
+    tables.orders!.push(order({ id: "o9", receiver: "Kamau", drop_address: "Kilimani Rd 9",
+      // An order always has its window. Without one here the day came from the machine's real clock.
+      due_from: "2026-11-30T09:10:00Z", due_by: "2026-11-30T10:40:00Z" }));
     await tick();
 
     await waitFor(() => expect(riderBox("Kamau")).not.toBeNull());
@@ -1248,7 +1250,9 @@ describe("DispatchBoard: keeping itself up to date", () => {
     await tapPin("Wanjiru");
     expect(await screen.findByRole("button", { name: "Edit order for Wanjiru" })).toBeTruthy();
 
-    tables.orders!.push(order({ id: "o9", receiver: "Kamau", drop_address: "Kilimani Rd 9" }));
+    tables.orders!.push(order({ id: "o9", receiver: "Kamau", drop_address: "Kilimani Rd 9",
+      // An order always has its window. Without one here the day came from the machine's real clock.
+      due_from: "2026-11-30T09:10:00Z", due_by: "2026-11-30T10:40:00Z" }));
     await tick();
 
     await waitFor(() => expect(riderBox("Kamau")).not.toBeNull());
