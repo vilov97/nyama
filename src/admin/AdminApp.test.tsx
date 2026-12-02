@@ -18,7 +18,8 @@ const state = {
   menu: [] as Row[],
   levels: [] as Row[],
   profiles: [] as Row[],
-  audit: [] as Row[],
+  /** What audit_trail() answers. */
+  trail: {} as Row,
   report: {} as Row,
   /** Table or function names that answer with an error. */
   refuse: [] as string[],
@@ -31,7 +32,6 @@ const TABLES: Record<string, () => Row[]> = {
   menu_items: () => state.menu,
   stock_levels: () => state.levels,
   profiles: () => state.profiles,
-  audit_logs: () => state.audit,
 };
 
 const client = {
@@ -39,6 +39,8 @@ const client = {
     state.asked.push({ what: fn, args });
     if (state.refuse.includes(fn)) return { data: null, error: { message: `${fn} refused` } };
     if (fn === "finance_report") return { data: state.report, error: null };
+    if (fn === "audit_trail") return { data: state.trail, error: null };
+    if (fn === "staff_set_role" || fn === "staff_set_active") return { data: null, error: null };
     return { data: null, error: { message: `unknown function ${fn}` } };
   },
   from(table: string) {
@@ -135,7 +137,7 @@ beforeEach(() => {
   state.profiles = [
     { id: "11111111-aaaa", full_name: "Wairimu", role: "manager", phone: "0711000111", is_active: true, created_at: NOW },
   ];
-  state.audit = [];
+  state.trail = { rows: [], more: false, total: 0, people: [], actions: [] };
   state.report = reportOf();
 });
 
@@ -280,8 +282,47 @@ describe("admin overview", () => {
     show();
     await tile("Stock");
     expect(state.asked.map((a) => a.what).sort()).toEqual(
-      ["audit_logs", "finance_report", "menu_items", "orders", "profiles", "shift_board", "stock_levels"].sort()
+      ["audit_trail", "finance_report", "menu_items", "orders", "profiles", "shift_board", "stock_levels"].sort()
     );
+  });
+});
+
+describe("audit trail on the admin page", () => {
+  const entry = (id: number, text: Row): Row => ({
+    id, at: NOW, actor: { id: "me", name: "Owner", email: "owner@example.com", role: "admin" },
+    object_type: "profiles", object_id: "11111111-aaaa", subject: "Wairimu", subject_role: "manager",
+    subject_gone: false, rider_name: null, staff_name: null, ...text,
+  });
+  const trailOf = (rows: Row[]): Row => ({ rows, more: false, total: rows.length, people: [], actions: [] });
+  const trail = () => screen.findByRole("region", { name: "Audit trail" });
+  const trailAsks = () => state.asked.filter((a) => a.what === "audit_trail");
+
+  it("is read through audit_trail(), never from the log table", async () => {
+    state.trail = trailOf([entry(7, { action: "staff.password_reset", details: { role: "manager" } })]);
+    show();
+    expect(await within(await trail()).findByText("Reset the password of Wairimu.")).toBeTruthy();
+    expect(state.asked.some((a) => a.what === "audit_logs")).toBe(false);
+    expect(trailAsks()).toHaveLength(1);
+  });
+
+  it("shows a role change at once, in words", async () => {
+    show();
+    const select = await screen.findByDisplayValue("Manager");
+    state.trail = trailOf([
+      entry(8, { action: "profile.privilege_change", details: { old_role: "manager", new_role: "kitchen", old_active: true, new_active: true } }),
+    ]);
+    fireEvent.change(select, { target: { value: "kitchen" } });
+    expect(await within(await trail()).findByText("Changed the role of Wairimu from Manager to Kitchen.")).toBeTruthy();
+    expect(state.asked.find((a) => a.what === "staff_set_role")?.args).toEqual({ p_id: "11111111-aaaa", p_role: "kitchen" });
+    expect(trailAsks()).toHaveLength(2);
+  });
+
+  it("stays on the page when the list of users cannot be loaded", async () => {
+    state.refuse = ["profiles"];
+    state.trail = trailOf([entry(7, { action: "staff.password_reset", details: { role: "manager" } })]);
+    show();
+    expect(await screen.findByText("profiles refused")).toBeTruthy();
+    expect(await within(await trail()).findByText("Reset the password of Wairimu.")).toBeTruthy();
   });
 });
 

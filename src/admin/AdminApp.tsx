@@ -12,6 +12,7 @@ import { ROLE_LABEL } from "../auth/roles";
 import { errorText } from "../lib/errors";
 import StaffPanel from "./manager/StaffPanel";
 import AdminOverview from "./AdminOverview";
+import AuditTrail from "./AuditTrail";
 
 type Profile = {
   id: string;
@@ -22,29 +23,20 @@ type Profile = {
   created_at: string;
 };
 
-type AuditRow = {
-  id: number;
-  actor_id: string | null;
-  action: string;
-  object_type: string;
-  object_id: string;
-  details: Record<string, unknown> | null;
-  created_at: string;
-};
-
 const ROLES: AppRole[] = ["customer", "rider", "kitchen", "assistant_manager", "manager", "admin"];
 
 /**
  * Admin panel: the day at a glance with the way to every working screen
- * (AdminOverview), then staff registration, role assignment and the full
- * audit trail (audit P-16/17/20). Roles and on/off go through staff_set_role() and
+ * (AdminOverview), then staff registration, role assignment and the audit
+ * trail in plain words (AuditTrail; audit P-16/17/20). Roles and on/off go through staff_set_role() and
  * staff_set_active(), which write the signed claim as well as the profile, so
  * the two cannot drift apart. The person is signed out and picks the change up
  * at their next sign-in.
  */
 export default function AdminApp() {
   const [profiles, setProfiles] = useState<Profile[]>([]);
-  const [audit, setAudit] = useState<AuditRow[]>([]);
+  /** Counts the changes made on this page, so the audit trail below shows each one at once. */
+  const [changes, setChanges] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<string | null>(null);
@@ -54,16 +46,10 @@ export default function AdminApp() {
     setError(null);
     try {
       const sb = getSupabase();
-      const [profilesRes, auditRes] = await Promise.all([
-        sb.from("profiles").select("id, full_name, role, phone, is_active, created_at")
-          .order("created_at", { ascending: false }).limit(100),
-        sb.from("audit_logs").select("id, actor_id, action, object_type, object_id, details, created_at")
-          .order("id", { ascending: false }).limit(50),
-      ]);
+      const profilesRes = await sb.from("profiles").select("id, full_name, role, phone, is_active, created_at")
+        .order("created_at", { ascending: false }).limit(100);
       if (profilesRes.error) throw profilesRes.error;
-      if (auditRes.error) throw auditRes.error;
       setProfiles((profilesRes.data as Profile[]) ?? []);
-      setAudit((auditRes.data as AuditRow[]) ?? []);
     } catch (e) {
       setError(errorText(e, "Could not load admin data."));
     } finally {
@@ -81,6 +67,7 @@ export default function AdminApp() {
     try {
       const { error: uErr } = await getSupabase().rpc("staff_set_role", { p_id: id, p_role: role });
       if (uErr) throw uErr;
+      setChanges((n) => n + 1);
       await load();
     } catch (e) {
       setError(errorText(e, "Role change rejected."));
@@ -98,6 +85,7 @@ export default function AdminApp() {
         p_active: next,
       });
       if (uErr) throw uErr;
+      setChanges((n) => n + 1);
       await load();
     } catch (e) {
       setError(errorText(e, "Update rejected."));
@@ -117,7 +105,14 @@ export default function AdminApp() {
         </p>
       ) : (
         <>
-          <StaffPanel actorRole="admin" showList={false} onChanged={() => void load()} />
+          <StaffPanel
+            actorRole="admin"
+            showList={false}
+            onChanged={() => {
+              setChanges((n) => n + 1);
+              void load();
+            }}
+          />
 
           <Card title="All users — assign roles">
             {profiles.length === 0 ? (
@@ -173,52 +168,16 @@ export default function AdminApp() {
               </div>
             )}
             <p className="pt-3 text-[0.65rem] leading-relaxed text-neutral-400">
-              Every change is logged below. Changing a role or switching an
+              Every change is logged in the audit trail below. Changing a role or switching an
               account off signs that person out; a new role applies from their
               next sign-in. New staff are added with the form above.
             </p>
           </Card>
 
-          <Card title="Audit trail (latest 50)">
-            {audit.length === 0 ? (
-              <Empty text="No audited events yet." />
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full border-collapse">
-                  <thead>
-                    <tr>
-                      <th className={thCls}>Time</th>
-                      <th className={thCls}>Actor</th>
-                      <th className={thCls}>Action</th>
-                      <th className={thCls}>Object</th>
-                      <th className={thCls}>Details</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {audit.map((a) => (
-                      <tr key={a.id}>
-                        <td className={`${tdCls} whitespace-nowrap`}>
-                          {new Date(a.created_at).toLocaleString()}
-                        </td>
-                        <td className={`${tdCls} font-mono`}>
-                          {a.actor_id ? `${a.actor_id.slice(0, 8)}…` : "system"}
-                        </td>
-                        <td className={`${tdCls} font-mono`}>{a.action}</td>
-                        <td className={`${tdCls} font-mono`}>
-                          {a.object_type}:{a.object_id.slice(0, 8)}
-                        </td>
-                        <td className={`${tdCls} max-w-56 truncate font-mono`}>
-                          {JSON.stringify(a.details)}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </Card>
         </>
       )}
+      {/* Loads by itself, and stays put while the lists above reload, so its filters are kept. */}
+      <AuditTrail refreshKey={changes} />
     </PortalShell>
   );
 }

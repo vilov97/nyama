@@ -2,7 +2,8 @@
 
 The top of `/admin` (`src/admin/AdminOverview.tsx`, sums in
 `src/lib/overview.ts`). It reads; it changes nothing and needed no database
-change. The user list, staff form and audit trail below it are as before.
+change. The user list and staff form below it are as before; the audit trail
+was rewritten on 2026-12-02, see `docs/audit-trail.md`.
 
 ## Today at a glance
 
@@ -56,7 +57,7 @@ where an admin is allowed.
 
 ## Not built yet
 
-Shift hours (opening hours), menu editing, refunds, and a readable audit
-trail with names and filters.
+Shift hours (opening hours), menu editing and refunds.
 
-Built since: shop settings and time slots, see `shop-setup.md`.
+Built since: shop settings and time slots, see `shop-setup.md`; the readable
+audit trail with names and filters, see `audit-trail.md`.

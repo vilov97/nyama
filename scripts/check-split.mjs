@@ -45,6 +45,7 @@ const STAFF_ONLY = [
   "place_order_for_staff",
   "shop_settings_set",
   "delivery_window_save",
+  "audit_trail",
 ];
 
 const leaks = [];
