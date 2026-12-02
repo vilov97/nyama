@@ -12,6 +12,9 @@ to press Refresh, though the button is still there.
   delivery shows within seconds of being assigned. See `rider-runs.md`.
 - At once when the person comes back to the tab or the window.
 - **Not** while the tab is hidden: a screen nobody looks at sends nothing.
+  The exception is a screen whose new-order sound is on and allowed by the
+  browser: it keeps checking in the background so the sound can be heard
+  (`whenHidden` in `useAutoRefresh`; see `order-sound.md`).
 - **Not** while the person is in the middle of something: an update being
   sent, the Edit order dialog open, or a return-to-kitchen reason being typed.
 - Not while the previous check is still waiting for its answer.
@@ -46,7 +49,6 @@ just done.
 
 ## Not covered
 
-- No sound or flash when a new order comes in.
 - The three counters above the manager's tabs, the Orders tab and the
   customer's own order page still update only on Refresh or reload.
 

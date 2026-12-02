@@ -66,6 +66,7 @@ vi.mock("../auth/AuthProvider", () => ({
 import KitchenApp from "./KitchenApp";
 import { AUTO_REFRESH_MS } from "../lib/autoRefresh";
 import { shopTime } from "../lib/checkout";
+import { installFakeAudio, removeFakeAudio, type FakeAudio } from "../lib/orderSound.testkit";
 
 // Monday 30 Nov 2026, 12:00 in Nairobi.
 const NOW = new Date("2026-11-30T09:00:00Z");
@@ -283,5 +284,122 @@ describe("KitchenApp: keeping itself up to date", () => {
     await act(async () => releaseHeld());
     expect(screen.getByRole("button", { name: /^Ready/ }).textContent).toContain("1");
     expect(screen.getByRole("button", { name: /^Cook now/ }).textContent).toContain("0");
+  });
+});
+
+describe("KitchenApp: a sound for a new order", () => {
+  let audio: FakeAudio;
+
+  beforeEach(() => {
+    audio = installFakeAudio();
+    // Signing in was a tap, so the browser allows sound.
+    audio.tapped = true;
+  });
+
+  afterEach(() => {
+    removeFakeAudio();
+  });
+
+  const openWithClock = async () => {
+    const timers = vi.spyOn(window, "setInterval");
+    await renderKitchen();
+    const tick = timers.mock.calls.find(([, ms]) => ms === AUTO_REFRESH_MS)?.[0] as () => void;
+    return async () => {
+      await act(async () => tick());
+      await act(async () => undefined);
+    };
+  };
+
+  it("is silent about the orders already in the queue when the screen opens", async () => {
+    await openWithClock();
+    await act(async () => undefined);
+    expect(screen.getByRole("button", { name: "Sound on" })).toBeTruthy();
+    expect(audio.rings()).toBe(0);
+  });
+
+  it("plays when an order arrives", async () => {
+    const tick = await openWithClock();
+    queue.push(row({ order_id: "dddddd-4", receiver: "Kamau", cook_status: "pending" }));
+    await tick();
+    expect(await screen.findByText("for Kamau")).toBeTruthy();
+    expect(audio.rings()).toBe(1);
+  });
+
+  it("plays once when two arrive together, and not again while nothing changes", async () => {
+    const tick = await openWithClock();
+    queue.push(row({ order_id: "dddddd-4", receiver: "Kamau" }), row({ order_id: "eeeeee-5", receiver: "Atieno" }));
+    await tick();
+    expect(audio.rings()).toBe(1);
+    await tick();
+    await tick();
+    expect(audio.rings()).toBe(1);
+  });
+
+  it("plays when the manager sends an order back", async () => {
+    const tick = await openWithClock();
+    Object.assign(queue[0]!, { returned_reason: "Wrong cut", returned_at: "2026-11-30T08:59:00Z", cook_status: "preparing" });
+    await tick();
+    expect(await screen.findByText(/Wrong cut/)).toBeTruthy();
+    expect(audio.rings()).toBe(1);
+  });
+
+  it("is silent when the cook moves an order on", async () => {
+    await openWithClock();
+    fireEvent.click(screen.getAllByRole("button", { name: "Mark ready" })[0]!);
+    await waitFor(() => expect(rpcCalls).toHaveLength(1));
+    await waitFor(() => expect(reads).toBe(2));
+    await act(async () => undefined);
+    expect(audio.rings()).toBe(0);
+  });
+
+  it("is silent when an order leaves the queue", async () => {
+    const tick = await openWithClock();
+    queue.pop();
+    await tick();
+    expect(audio.rings()).toBe(0);
+  });
+
+  it("is silent once it is turned off, and the order still appears", async () => {
+    const tick = await openWithClock();
+    await act(async () => undefined);
+    fireEvent.click(screen.getByRole("button", { name: "Sound on" }));
+    expect(screen.getByRole("button", { name: "Sound off" })).toBeTruthy();
+
+    queue.push(row({ order_id: "dddddd-4", receiver: "Kamau" }));
+    await tick();
+    expect(await screen.findByText("for Kamau")).toBeTruthy();
+    expect(audio.rings()).toBe(0);
+  });
+
+  it("does not play for a check that failed, and plays when the order gets through", async () => {
+    const tick = await openWithClock();
+    queue.push(row({ order_id: "dddddd-4", receiver: "Kamau" }));
+    offline = true;
+    await tick();
+    expect(audio.rings()).toBe(0);
+    offline = false;
+    await tick();
+    expect(audio.rings()).toBe(1);
+  });
+
+  it("keeps checking with the tab in the background while the sound is on, and stops when it is off", async () => {
+    const tick = await openWithClock();
+    await act(async () => undefined);
+    vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+
+    queue.push(row({ order_id: "dddddd-4", receiver: "Kamau" }));
+    await tick();
+    expect(reads).toBe(2);
+    expect(audio.rings()).toBe(1);
+
+    fireEvent.click(screen.getByRole("button", { name: "Sound on" }));
+    await tick();
+    expect(reads).toBe(2);
+  });
+
+  it("has no sound button on a browser that cannot make sound", async () => {
+    removeFakeAudio();
+    await renderKitchen();
+    expect(screen.queryByRole("button", { name: /^Sound/ })).toBeNull();
   });
 });

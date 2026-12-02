@@ -2,8 +2,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getSupabase } from "../lib/supabase";
 import PortalShell, { portalErrorCls, smallBtnCls } from "../auth/PortalShell";
 import { errorText } from "../lib/errors";
-import { sameData, useAutoRefresh } from "../lib/autoRefresh";
+import { AUTO_REFRESH_MS, sameData, useAutoRefresh } from "../lib/autoRefresh";
 import UpdatedNote from "../components/UpdatedNote";
+import SoundToggle from "../components/SoundToggle";
+import { arrivals, playOrderSound, soundAudible } from "../lib/orderSound";
 import { dueLabel, shopTime, type DueTone, type Fulfilment, type Substitution } from "../lib/checkout";
 
 type CookStatus = "pending" | "accepted" | "preparing" | "ready" | "done";
@@ -75,6 +77,8 @@ export default function KitchenApp() {
   const requestNo = useRef(0);
   /** The message on screen is about a failed load, so the next good load may remove it. */
   const loadFailed = useRef(false);
+  /** What the queue held at the last look, to tell a new order from one already there. */
+  const seen = useRef<Set<string> | null>(null);
 
   // `quiet` is the background check: it must not blank the queue to "Loading…"
   // under a cook who is reading it, nor put a passing network error on screen.
@@ -94,6 +98,11 @@ export default function KitchenApp() {
       if (mine !== requestNo.current) return;
       const next = (data ?? []) as unknown as QueueOrder[];
       setOrders((prev) => (sameData(prev, next) ? prev : next));
+      // A sound for an order that was not in the queue a moment ago, and for
+      // one the manager has just sent back. Not for what was there on opening.
+      if (arrivals(seen, next.flatMap((o) => (o.returned_at ? [o.order_id, `${o.order_id}|${o.returned_at}`] : [o.order_id]))) > 0) {
+        playOrderSound();
+      }
       setUpdatedAt(new Date());
       setStale(false);
       if (loadFailed.current) {
@@ -118,7 +127,8 @@ export default function KitchenApp() {
   }, [load]);
 
   // New orders, and orders a manager changed or sent back, appear by themselves.
-  useAutoRefresh(() => load(true), loading || busyId !== null);
+  // With the sound on, also while the tab is in the background: that is when it is needed.
+  useAutoRefresh(() => load(true), loading || busyId !== null, AUTO_REFRESH_MS, soundAudible);
 
   const groups = useMemo(() => {
     const cooking = orders.filter((o) => o.cook_status !== "ready");
@@ -196,8 +206,9 @@ export default function KitchenApp() {
           Refresh
         </button>
       </div>
-      <div className="-mt-2 mb-4">
+      <div className="-mt-2 mb-4 flex flex-wrap items-center justify-between gap-2">
         <UpdatedNote at={updatedAt} stale={stale} />
+        <SoundToggle />
       </div>
 
       {loading ? (

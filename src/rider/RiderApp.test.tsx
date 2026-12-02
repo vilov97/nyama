@@ -67,6 +67,7 @@ vi.mock("./RunMap", async () => {
 });
 
 import RiderApp, { RIDER_REFRESH_MS } from "./RiderApp";
+import { installFakeAudio, removeFakeAudio, type FakeAudio } from "../lib/orderSound.testkit";
 
 const RUN: Row = {
   delivery_id: "d-1", order_id: "abcdef12-0000-0000-0000-000000000001", delivery_status: "assigned",
@@ -416,5 +417,117 @@ describe("a delivery assigned while the rider is on the page", () => {
     fireEvent.click(screen.getByRole("button", { name: "Show map: Otieno" }));
     expect(screen.queryByText("New")).toBeNull();
     expect(screen.queryByRole("status")).toBeNull();
+  });
+});
+
+describe("a sound for a new delivery", () => {
+  let audio: FakeAudio;
+  const LATER: Row = {
+    ...RUN, delivery_id: "d-2", order_id: "bbbbbb12-0000-0000-0000-000000000002", receiver: "Otieno",
+    due_by: "2026-11-30T11:00:00Z",
+  };
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-11-30T09:00:00Z"));
+    audio = installFakeAudio();
+    audio.tapped = true;
+    // installFakeAudio replaced the globals; the home page still needs this one.
+    vi.stubGlobal(
+      "IntersectionObserver",
+      class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      }
+    );
+  });
+
+  afterEach(() => {
+    removeFakeAudio();
+  });
+
+  const check = async () => {
+    fireEvent(window, new Event("focus"));
+    await act(async () => undefined);
+    await act(async () => undefined);
+  };
+
+  it("is silent about the runs already there when the page opens", async () => {
+    db.runs = [{ ...RUN }, { ...LATER }];
+    open();
+    await screen.findByText("Otieno");
+    await act(async () => undefined);
+    expect(screen.getByRole("button", { name: "Sound on" })).toBeTruthy();
+    expect(audio.rings()).toBe(0);
+  });
+
+  it("plays when the manager assigns another delivery, once", async () => {
+    db.runs = [{ ...RUN }];
+    open();
+    await screen.findByText("Wanjiru");
+    db.runs = [{ ...RUN }, { ...LATER }];
+    await check();
+    await screen.findByText("Otieno");
+    expect(audio.rings()).toBe(1);
+    expect(audio.buzzes).toBe(1);
+
+    await check();
+    expect(audio.rings()).toBe(1);
+  });
+
+  it("plays for the first delivery, when the home page turns into the run list", async () => {
+    open();
+    await waitFor(() => expect(homeIsShown()).toBe(true));
+    await act(async () => undefined);
+    expect(screen.getByRole("button", { name: "Sound on" })).toBeTruthy();
+
+    db.runs = [{ ...RUN }];
+    await check();
+    await screen.findByText("Wanjiru");
+    expect(audio.rings()).toBe(1);
+    expect(screen.getByRole("button", { name: "Sound on" })).toBeTruthy();
+  });
+
+  it("is silent when a run is taken away or finished", async () => {
+    db.runs = [{ ...RUN }, { ...LATER }];
+    open();
+    await screen.findByText("Otieno");
+    db.runs = [{ ...RUN }];
+    await check();
+    await waitFor(() => expect(screen.queryByText("Otieno")).toBeNull());
+    expect(audio.rings()).toBe(0);
+  });
+
+  it("is silent once it is turned off, and the delivery is still marked New", async () => {
+    db.runs = [{ ...RUN }];
+    open();
+    await screen.findByText("Wanjiru");
+    await act(async () => undefined);
+    fireEvent.click(screen.getByRole("button", { name: "Sound on" }));
+    expect(screen.getByRole("button", { name: "Sound off" })).toBeTruthy();
+
+    db.runs = [{ ...RUN }, { ...LATER }];
+    await check();
+    expect((await screen.findByRole("status")).textContent).toContain("1 new delivery assigned to you.");
+    expect(audio.rings()).toBe(0);
+    expect(audio.buzzes).toBe(0);
+  });
+
+  it("asks for a tap after a reload, and plays for a delivery that comes after the tap", async () => {
+    audio.tapped = false;
+    db.runs = [{ ...RUN }];
+    open();
+    await screen.findByText("Wanjiru");
+    expect(screen.getByRole("button", { name: "Sound: tap to turn on" })).toBeTruthy();
+
+    fireEvent.pointerUp(document.body);
+    await act(async () => undefined);
+    expect(screen.getByRole("button", { name: "Sound on" })).toBeTruthy();
+    expect(audio.rings()).toBe(0);
+
+    db.runs = [{ ...RUN }, { ...LATER }];
+    await check();
+    expect(audio.rings()).toBe(1);
   });
 });

@@ -18,6 +18,8 @@ import {
 } from "../lib/riderRuns";
 import { HomeContent } from "../shop/HomePage";
 import RunMap from "./RunMap";
+import SoundToggle from "../components/SoundToggle";
+import { playOrderSound, soundAudible } from "../lib/orderSound";
 
 /**
  * How often the page asks whether the manager has assigned something. Short,
@@ -91,7 +93,10 @@ export default function RiderApp() {
         if (before === null || !sameData(before, next)) setRuns(next);
         if (before !== null) {
           const arrived = arrivedIds(before, next);
-          if (arrived.length > 0) setFresh((f) => [...f.filter((id) => !arrived.includes(id)), ...arrived]);
+          if (arrived.length > 0) {
+            setFresh((f) => [...f.filter((id) => !arrived.includes(id)), ...arrived]);
+            playOrderSound();
+          }
         }
         if (quiet) setError(null);
       } catch (e) {
@@ -109,7 +114,9 @@ export default function RiderApp() {
 
   // Keep looking for new assignments: on a timer while the page is in view,
   // and at once when the rider comes back to it. Not while a button is saving.
-  useAutoRefresh(() => load(true), busyId !== null, RIDER_REFRESH_MS);
+  // With the sound on, also while the page is in the background, for as long
+  // as the phone lets it run.
+  useAutoRefresh(() => load(true), busyId !== null, RIDER_REFRESH_MS, soundAudible);
 
   const advance = async (id: string, next: "picked_up" | "delivered" | "failed") => {
     setBusyId(id);
@@ -162,6 +169,9 @@ export default function RiderApp() {
             >
               {checking ? "Checking…" : "Check now"}
             </button>
+            <span className="ml-3 inline-block align-middle">
+              <SoundToggle onDark />
+            </span>
           </div>
         }
       />
@@ -171,6 +181,10 @@ export default function RiderApp() {
   return (
     <PortalShell kicker="Rider · Field interface" title="My runs">
       {error && <div className={portalErrorCls}>{error}</div>}
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+        <p className="text-[0.65rem] text-neutral-500">Checks for new deliveries by itself.</p>
+        <SoundToggle />
+      </div>
       {freshHere.length > 0 && (
         <div
           role="status"

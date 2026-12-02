@@ -12,9 +12,11 @@ them a delivery.
   yellow line at the top says how many arrived.
 - With nothing assigned the rider still gets the home page with one line
   saying so; it turns into the run list when the first delivery arrives.
-- The page has to be open and in view. A phone with the screen off, or the
-  page in the background, is not told anything; there is no sound and no push
-  notification.
+- A new delivery also plays a short sound and buzzes the phone, unless the
+  rider turned it off with the **Sound** button at the top. See
+  `order-sound.md`.
+- The page has to be open. A phone with the screen locked, or the browser
+  put away, is not told anything: this is not a push notification.
 
 ## What a card shows
 

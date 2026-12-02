@@ -3,8 +3,16 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, render } from "@testing-library/react";
 import { AUTO_REFRESH_MS, sameData, useAutoRefresh } from "./autoRefresh";
 
-function Screen({ refresh, paused }: { refresh: () => Promise<void>; paused: boolean }) {
-  useAutoRefresh(refresh, paused);
+function Screen({
+  refresh,
+  paused,
+  whenHidden,
+}: {
+  refresh: () => Promise<void>;
+  paused: boolean;
+  whenHidden?: () => boolean;
+}) {
+  useAutoRefresh(refresh, paused, AUTO_REFRESH_MS, whenHidden);
   return null;
 }
 
@@ -61,6 +69,34 @@ describe("useAutoRefresh", () => {
       document.dispatchEvent(new Event("visibilitychange"));
     });
     expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps asking in a hidden tab for as long as the screen says it should", async () => {
+    const refresh = vi.fn(async () => undefined);
+    let audible = true;
+    const timers = vi.spyOn(window, "setInterval");
+    render(<Screen refresh={refresh} paused={false} whenHidden={() => audible} />);
+    const tick = timers.mock.calls.find(([, ms]) => ms === AUTO_REFRESH_MS)?.[0] as () => void;
+
+    setVisible(false);
+    await act(async () => tick());
+    expect(refresh).toHaveBeenCalledTimes(1);
+
+    // The sound was turned off: back to asking nothing.
+    audible = false;
+    await act(async () => tick());
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("still waits in a hidden tab while the person is in the middle of something", async () => {
+    const refresh = vi.fn(async () => undefined);
+    const timers = vi.spyOn(window, "setInterval");
+    render(<Screen refresh={refresh} paused={true} whenHidden={() => true} />);
+    const tick = timers.mock.calls.find(([, ms]) => ms === AUTO_REFRESH_MS)?.[0] as () => void;
+
+    setVisible(false);
+    await act(async () => tick());
+    expect(refresh).not.toHaveBeenCalled();
   });
 
   it("refreshes when the window is come back to", async () => {

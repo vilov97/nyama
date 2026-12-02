@@ -2,8 +2,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type * as LeafletNs from "leaflet";
 import { getSupabase } from "../lib/supabase";
 import { errorText } from "../lib/errors";
-import { sameData, useAutoRefresh } from "../lib/autoRefresh";
+import { AUTO_REFRESH_MS, sameData, useAutoRefresh } from "../lib/autoRefresh";
 import UpdatedNote from "../components/UpdatedNote";
+import SoundToggle from "../components/SoundToggle";
+import { arrivals, playOrderSound, soundAudible } from "../lib/orderSound";
 import {
   DEPOT,
   capacityLabel,
@@ -149,6 +151,8 @@ export default function DispatchBoard() {
   const requestNo = useRef(0);
   /** The message on screen is about a failed load, so the next good load may remove it. */
   const loadFailed = useRef(false);
+  /** The orders on the board at the last look, to tell a new one from one already there. */
+  const seen = useRef<Set<string> | null>(null);
 
   // `quiet` is the background check: no "Refreshing…", no passing network
   // error on screen, and nothing redrawn when the answer is what is already shown.
@@ -189,6 +193,8 @@ export default function DispatchBoard() {
       const nextStaff = (staffRes.data as Staff[]) ?? [];
       const nextAssignments = (assignRes.data as Assignment[]) ?? [];
       setOrders((prev) => (sameData(prev, nextOrders) ? prev : nextOrders));
+      // A sound for a delivery that was not on the board a moment ago.
+      if (arrivals(seen, nextOrders.map((o) => o.id)) > 0) playOrderSound();
       setRoutes((prev) => (sameData(prev, nextRoutes) ? prev : nextRoutes));
       setStaff((prev) => (sameData(prev, nextStaff) ? prev : nextStaff));
       setAssignments((prev) => (sameData(prev, nextAssignments) ? prev : nextAssignments));
@@ -232,7 +238,8 @@ export default function DispatchBoard() {
   // New deliveries, and what the kitchen and the riders do, appear by
   // themselves. Not while an order is being edited or sent back: the manager
   // is typing, and the board must not move under them.
-  useAutoRefresh(() => load(true), loading || busy || editingId !== null || returning);
+  // With the sound on, also while the tab is in the background.
+  useAutoRefresh(() => load(true), loading || busy || editingId !== null || returning, AUTO_REFRESH_MS, soundAudible);
 
   const now = new Date();
   const today = shopDate(now);
@@ -532,8 +539,9 @@ export default function DispatchBoard() {
             customer to edit the order, move it to another rider or send it back to the kitchen.
             Pins show where to deliver. No live tracking.
           </p>
-          <div className="mt-1">
+          <div className="mt-1 flex flex-wrap items-center gap-2">
             <UpdatedNote at={updatedAt} stale={stale} />
+            <SoundToggle />
           </div>
         </div>
         <button

@@ -330,6 +330,7 @@ const seed = (): Record<string, Row[]> => ({
 import DispatchBoard from "./DispatchBoard";
 import { AUTO_REFRESH_MS } from "../lib/autoRefresh";
 import { shopTime } from "../lib/checkout";
+import { installFakeAudio, removeFakeAudio, type FakeAudio } from "../lib/orderSound.testkit";
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
@@ -1289,5 +1290,75 @@ describe("DispatchBoard: keeping itself up to date", () => {
     offline = false;
     await tick();
     await waitFor(() => expect(screen.queryByText(/Not updated since/)).toBeNull());
+  });
+});
+
+describe("DispatchBoard: a sound for a new delivery", () => {
+  let audio: FakeAudio;
+
+  beforeEach(() => {
+    audio = installFakeAudio();
+    audio.tapped = true;
+  });
+
+  afterEach(() => {
+    removeFakeAudio();
+  });
+
+  const openWithClock = async () => {
+    const timers = vi.spyOn(window, "setInterval");
+    await renderBoard();
+    await waitFor(() => expect(pins.length).toBeGreaterThan(0));
+    const tick = timers.mock.calls.find(([, ms]) => ms === AUTO_REFRESH_MS)?.[0] as () => void;
+    return async () => {
+      await act(async () => tick());
+      await act(async () => undefined);
+    };
+  };
+
+  const kamau = () =>
+    order({ id: "o9", receiver: "Kamau", drop_address: "Kilimani Rd 9",
+      due_from: "2026-11-30T09:10:00Z", due_by: "2026-11-30T10:40:00Z" });
+
+  it("is silent about the deliveries already on the board when it opens", async () => {
+    await openWithClock();
+    await act(async () => undefined);
+    expect(screen.getByRole("button", { name: "Sound on" })).toBeTruthy();
+    expect(audio.rings()).toBe(0);
+  });
+
+  it("plays when a delivery is ordered, once", async () => {
+    const tick = await openWithClock();
+    tables.orders!.push(kamau());
+    await tick();
+    await waitFor(() => expect(riderBox("Kamau")).not.toBeNull());
+    expect(audio.rings()).toBe(1);
+    await tick();
+    expect(audio.rings()).toBe(1);
+  });
+
+  it("is silent for a counter pickup, which never reaches this board", async () => {
+    const tick = await openWithClock();
+    tables.orders!.push(order({ id: "o8", receiver: "Pickup Mwangi", fulfilment: "pickup", drop_lat: null,
+      drop_lng: null, route_id: null, due_from: "2026-11-30T09:05:00Z", due_by: "2026-11-30T09:50:00Z" }));
+    await tick();
+    expect(audio.rings()).toBe(0);
+  });
+
+  it("is silent when the kitchen or a rider moves an order on", async () => {
+    const tick = await openWithClock();
+    Object.assign(tables.orders!.find((o) => o.id === "o2")!, { cook_status: "ready" });
+    await tick();
+    expect(audio.rings()).toBe(0);
+  });
+
+  it("is silent once it is turned off, and the delivery still appears", async () => {
+    const tick = await openWithClock();
+    await act(async () => undefined);
+    fireEvent.click(screen.getByRole("button", { name: "Sound on" }));
+    tables.orders!.push(kamau());
+    await tick();
+    await waitFor(() => expect(riderBox("Kamau")).not.toBeNull());
+    expect(audio.rings()).toBe(0);
   });
 });

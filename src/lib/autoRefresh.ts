@@ -12,17 +12,29 @@ export const AUTO_REFRESH_MS = 20_000;
  * still waiting for its answer, so slow networks do not pile requests up.
  *
  * A hidden tab asks nothing: a screen nobody is looking at costs no requests.
+ * The exception is `whenHidden`: a screen that can make a sound for a new
+ * order passes a function that says so, and then keeps checking in the
+ * background, because being heard is the point of the sound. (The browser
+ * slows a hidden tab's timers, to about once a minute after a few minutes.)
  */
-export function useAutoRefresh(refresh: () => Promise<void>, paused: boolean, everyMs = AUTO_REFRESH_MS): void {
+export function useAutoRefresh(
+  refresh: () => Promise<void>,
+  paused: boolean,
+  everyMs = AUTO_REFRESH_MS,
+  whenHidden?: () => boolean
+): void {
   const refreshRef = useRef(refresh);
   refreshRef.current = refresh;
   const pausedRef = useRef(paused);
   pausedRef.current = paused;
+  const whenHiddenRef = useRef(whenHidden);
+  whenHiddenRef.current = whenHidden;
   const waiting = useRef(false);
 
   useEffect(() => {
     const check = () => {
-      if (document.visibilityState !== "visible" || pausedRef.current || waiting.current) return;
+      if (pausedRef.current || waiting.current) return;
+      if (document.visibilityState !== "visible" && !whenHiddenRef.current?.()) return;
       waiting.current = true;
       void refreshRef
         .current()
