@@ -103,7 +103,7 @@ export default function RunMap({ stops, selectedId }: { stops: MapStop[]; select
           {stops.length > 1 ? `All ${stops.length} stops` : "Customer and butchery"}
         </button>
       </div>
-      <p className="mt-2 text-[0.65rem] leading-relaxed text-neutral-500">
+      <p className="mt-2 text-xs leading-relaxed text-neutral-500">
         Red pin: this customer. {stops.length > 1 ? "Grey pins: your other stops. " : ""}K: the butchery. The
         pin is where the order should arrive; your own position is not tracked.
       </p>
@@ -112,4 +112,4 @@ export default function RunMap({ stops, selectedId }: { stops: MapStop[]; select
 }
 
 const mapBtnCls =
-  "cursor-pointer border border-neutral-300 px-2 py-1 text-[0.6rem] font-bold uppercase tracking-widest text-neutral-600 transition-colors hover:border-neutral-900 hover:text-neutral-900 disabled:cursor-not-allowed disabled:opacity-50";
+  "cursor-pointer border border-neutral-300 px-2 py-1 text-[0.7rem] font-bold uppercase tracking-widest text-neutral-600 transition-colors hover:border-neutral-900 hover:text-neutral-900 disabled:cursor-not-allowed disabled:opacity-50";

@@ -53,7 +53,7 @@ const EMPTY: CheckoutForm = {
 };
 
 const choiceCls = (on: boolean) =>
-  `flex-1 cursor-pointer border px-3 py-2 text-[0.65rem] font-bold uppercase tracking-widest transition-colors ${
+  `flex-1 cursor-pointer border px-3 py-2 text-xs font-bold uppercase tracking-widest transition-colors ${
     on ? "border-neutral-900 bg-neutral-900 text-[#ffe500]" : "border-neutral-300 bg-white text-neutral-600 hover:text-neutral-900"
   }`;
 

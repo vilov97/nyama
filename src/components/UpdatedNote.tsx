@@ -8,11 +8,11 @@ import { shopTime } from "../lib/checkout";
 export default function UpdatedNote({ at, stale }: { at: Date | null; stale: boolean }) {
   if (stale) {
     return (
-      <p role="status" className="text-[0.65rem] font-semibold text-amber-700">
+      <p role="status" className="text-xs font-semibold text-amber-700">
         {at ? `Not updated since ${shopTime(at)}.` : "Not updated yet."} Check the connection. Still trying.
       </p>
     );
   }
   if (!at) return null;
-  return <p className="text-[0.65rem] text-neutral-500">Updates by itself · last at {shopTime(at)}</p>;
+  return <p className="text-xs text-neutral-500">Updates by itself · last at {shopTime(at)}</p>;
 }

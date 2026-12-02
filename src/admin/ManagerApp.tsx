@@ -150,7 +150,7 @@ export default function ManagerApp() {
       {error && <div className={portalErrorCls}>{error}</div>}
 
       {shifts.length > 0 && (
-        <p className="mb-1 flex flex-wrap items-baseline gap-x-2 text-[0.6rem] font-bold uppercase tracking-[0.15em] text-neutral-400">
+        <p className="mb-1 flex flex-wrap items-baseline gap-x-2 text-[0.7rem] font-bold uppercase tracking-[0.15em] text-neutral-500">
           Rostered today
           <span className="font-normal normal-case tracking-normal">
             From the weekly roster. It does not show who has clocked in.
@@ -186,15 +186,15 @@ export default function ManagerApp() {
                 }`}
               >
                 <p
-                  className={`text-[0.55rem] font-bold uppercase tracking-[0.15em] ${
-                    sh.is_current ? "text-[#ffe500]" : "text-neutral-400"
+                  className={`text-[0.7rem] font-bold uppercase tracking-[0.15em] ${
+                    sh.is_current ? "text-[#ffe500]" : "text-neutral-500"
                   }`}
                 >
                   {sh.label}
                   {sh.is_current ? " · on now" : ""}
                 </p>
                 <p
-                  className={`mt-1 text-[0.65rem] ${
+                  className={`mt-1 text-xs ${
                     unsupervised ? "font-bold text-red-600" : sh.is_current ? "text-white" : "text-neutral-600"
                   }`}
                 >
@@ -205,7 +205,7 @@ export default function ManagerApp() {
                   })}
                 </p>
                 {unsupervised && (
-                  <p className="mt-0.5 text-[0.6rem] font-bold uppercase tracking-wider text-red-500">
+                  <p className="mt-0.5 text-[0.7rem] font-bold uppercase tracking-wider text-red-500">
                     Needs cover
                   </p>
                 )}
@@ -225,7 +225,7 @@ export default function ManagerApp() {
             <p className="text-2xl font-bold tracking-tighter text-neutral-900">
               {loading ? "–" : s.value}
             </p>
-            <p className="text-[0.6rem] font-semibold uppercase tracking-[0.15em] text-neutral-400">
+            <p className="text-[0.7rem] font-semibold uppercase tracking-[0.15em] text-neutral-500">
               {s.label}
             </p>
           </div>
@@ -244,7 +244,7 @@ export default function ManagerApp() {
             role="tab"
             aria-selected={tab === t.id}
             onClick={() => setParams(t.id === "dispatch" ? {} : { tab: t.id }, { replace: true })}
-            className={`flex-1 shrink-0 cursor-pointer px-4 py-3 text-[0.65rem] font-bold uppercase tracking-widest transition-colors ${
+            className={`flex-1 shrink-0 cursor-pointer px-4 py-3 text-xs font-bold uppercase tracking-widest transition-colors ${
               tab === t.id
                 ? "bg-neutral-900 text-[#ffe500]"
                 : "bg-white text-neutral-600 hover:text-neutral-900"
@@ -286,7 +286,7 @@ export default function ManagerApp() {
                         <td className={tdCls}>
                           {o.receiver || "—"}
                           {o.placed_by && (
-                            <span className="ml-2 bg-neutral-900 px-1.5 py-0.5 text-[0.55rem] font-bold uppercase tracking-widest text-[#ffe500]">
+                            <span className="ml-2 bg-neutral-900 px-1.5 py-0.5 text-[0.7rem] font-bold uppercase tracking-widest text-[#ffe500]">
                               Staff
                             </span>
                           )}

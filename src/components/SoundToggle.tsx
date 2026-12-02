@@ -40,7 +40,7 @@ export default function SoundToggle({ onDark = false }: { onDark?: boolean }) {
       aria-pressed={state !== "off"}
       title={TITLE[state]}
       onClick={toggle}
-      className={`cursor-pointer whitespace-nowrap border px-2 py-1 text-[0.6rem] font-bold uppercase tracking-widest transition-colors ${tone}`}
+      className={`cursor-pointer whitespace-nowrap border px-2 py-1 text-[0.7rem] font-bold uppercase tracking-widest transition-colors ${tone}`}
     >
       {LABEL[state]}
     </button>

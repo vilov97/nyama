@@ -227,7 +227,7 @@ export default function OrderEditDialog({
       >
         <div className="flex items-start justify-between gap-3 px-4 py-3">
           <div className="min-w-0">
-            <p className="text-[0.55rem] font-bold uppercase tracking-[0.15em] text-neutral-400">
+            <p className="text-[0.7rem] font-bold uppercase tracking-[0.15em] text-neutral-500">
               Edit order · {dayLabel(shopDate(order.due_from), today)} {slotLabel({ starts_at: order.due_from, ends_at: order.due_by })}
             </p>
             <p className="truncate text-base font-bold text-neutral-900">{name}</p>
@@ -239,7 +239,7 @@ export default function OrderEditDialog({
             type="button"
             onClick={onClose}
             disabled={saving}
-            className="shrink-0 cursor-pointer border border-neutral-300 px-2 py-1 text-[0.6rem] font-bold uppercase tracking-widest text-neutral-500 hover:border-neutral-900 hover:text-neutral-900 disabled:opacity-50"
+            className="shrink-0 cursor-pointer border border-neutral-300 px-2 py-1 text-[0.7rem] font-bold uppercase tracking-widest text-neutral-500 hover:border-neutral-900 hover:text-neutral-900 disabled:opacity-50"
           >
             Cancel
           </button>
@@ -372,7 +372,7 @@ export default function OrderEditDialog({
                       <button
                         type="button"
                         onClick={() => setShowPin(true)}
-                        className="cursor-pointer border border-neutral-900 px-3 py-1.5 text-[0.6rem] font-bold uppercase tracking-widest text-neutral-900 transition-colors hover:bg-neutral-900 hover:text-white"
+                        className="cursor-pointer border border-neutral-900 px-3 py-1.5 text-[0.7rem] font-bold uppercase tracking-widest text-neutral-900 transition-colors hover:bg-neutral-900 hover:text-white"
                       >
                         {form.pin ? "Move the pin" : "Add a pin"}
                       </button>
@@ -403,7 +403,7 @@ export default function OrderEditDialog({
                   ))}
                 </select>
                 {!pickedUp && openSlots.length === 0 && (
-                  <p className="mt-1 text-[0.65rem] text-neutral-500">No other time slot is open.</p>
+                  <p className="mt-1 text-xs text-neutral-500">No other time slot is open.</p>
                 )}
               </div>
 
@@ -419,12 +419,12 @@ export default function OrderEditDialog({
                         <div className="min-w-0 flex-1">
                           <p
                             className={`truncate text-sm font-medium ${
-                              line.qty === 0 ? "text-neutral-400 line-through" : "text-neutral-900"
+                              line.qty === 0 ? "text-neutral-500 line-through" : "text-neutral-900"
                             }`}
                           >
                             {line.name}
                           </p>
-                          <p className="text-[0.65rem] text-neutral-500">
+                          <p className="text-xs text-neutral-500">
                             {KSH(line.unit_price_ksh)}
                             {line.unit && line.unit !== "each" ? ` / ${line.unit}` : ""}
                             {line.id === null
@@ -502,7 +502,7 @@ export default function OrderEditDialog({
               )}
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <p className="text-sm text-neutral-900">
-                  <span className="text-[0.6rem] font-bold uppercase tracking-[0.15em] text-neutral-500">Total </span>
+                  <span className="text-[0.7rem] font-bold uppercase tracking-[0.15em] text-neutral-500">Total </span>
                   <span className="font-bold tabular-nums">{KSH(total)}</span>
                   {touchedItems && total !== order.total_ksh && (
                     <span className="text-[0.7rem] text-neutral-500"> was {KSH(order.total_ksh)}</span>

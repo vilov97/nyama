@@ -168,7 +168,7 @@ export default function FinancePanel() {
               key={p.id}
               aria-pressed={preset === p.id}
               onClick={() => choose(p.id)}
-              className={`cursor-pointer border px-3 py-2 text-[0.65rem] font-bold uppercase tracking-widest transition-colors ${
+              className={`cursor-pointer border px-3 py-2 text-xs font-bold uppercase tracking-widest transition-colors ${
                 preset === p.id
                   ? "border-neutral-900 bg-neutral-900 text-white"
                   : "border-neutral-300 bg-white text-neutral-600 hover:border-neutral-900 hover:text-neutral-900"
@@ -215,7 +215,7 @@ export default function FinancePanel() {
       </div>
 
       {loading && !report ? (
-        <p className="py-8 text-center text-xs uppercase tracking-widest text-neutral-400">Loading…</p>
+        <p className="py-8 text-center text-xs uppercase tracking-widest text-neutral-500">Loading…</p>
       ) : !report || !t ? null : (
         <div className={loading ? "opacity-60" : ""}>
           <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -246,11 +246,11 @@ export default function FinancePanel() {
               },
             ].map((tile) => (
               <div key={tile.label} className="border border-neutral-200 bg-white p-4">
-                <p className="text-[0.6rem] font-semibold uppercase tracking-[0.15em] text-neutral-400">
+                <p className="text-[0.7rem] font-semibold uppercase tracking-[0.15em] text-neutral-500">
                   {tile.label}
                 </p>
                 <p className={`mt-1 text-xl font-bold tracking-tighter ${tile.tone}`}>{tile.value}</p>
-                <p className="mt-0.5 text-[0.65rem] text-neutral-500">{tile.sub}</p>
+                <p className="mt-0.5 text-xs text-neutral-500">{tile.sub}</p>
               </div>
             ))}
           </div>
@@ -310,7 +310,7 @@ export default function FinancePanel() {
                         <td className={`${tdCls} whitespace-nowrap`}>{dayLabel(u.day, today)}</td>
                         <td className={tdCls}>
                           {u.receiver || "Customer"}
-                          <span className="block font-mono text-[0.6rem] text-neutral-400">
+                          <span className="block font-mono text-[0.7rem] text-neutral-500">
                             #{u.id.slice(0, 6)}
                           </span>
                         </td>
@@ -445,7 +445,7 @@ export default function FinancePanel() {
             )}
           </Card>
 
-          <p className="mb-6 text-[0.65rem] leading-relaxed text-neutral-400">
+          <p className="mb-6 text-xs leading-relaxed text-neutral-500">
             Sales count orders that were delivered or collected. An order belongs to the day it was
             for, in Nairobi time. Money received counts orders recorded as paid, including ones paid
             before delivery. Marking an order paid is written to the audit trail.

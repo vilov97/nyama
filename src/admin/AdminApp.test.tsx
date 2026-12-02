@@ -82,7 +82,7 @@ vi.mock("../auth/AuthProvider", () => ({
   }),
 }));
 
-import AdminApp from "./AdminApp";
+import AdminApp, { findUsers } from "./AdminApp";
 import PortalShell from "../auth/PortalShell";
 import { ADMIN_SHORTCUTS } from "./AdminOverview";
 import { ROUTE_ACCESS, canAccess, guardedArea } from "../auth/roles";
@@ -323,6 +323,44 @@ describe("audit trail on the admin page", () => {
     show();
     expect(await screen.findByText("profiles refused")).toBeTruthy();
     expect(await within(await trail()).findByText("Reset the password of Wairimu.")).toBeTruthy();
+  });
+});
+
+describe("search over the user list", () => {
+  const people = [
+    { id: "a", full_name: "Wairimu Kamau", role: "manager" as const, phone: "0711000111", is_active: true },
+    { id: "b", full_name: "Otieno", role: "kitchen" as const, phone: "0722000222", is_active: false },
+    { id: "c", full_name: null, role: "assistant_manager" as const, phone: null, is_active: true },
+  ];
+  const ids = (q: string) => findUsers(people, q).map((p) => p.id);
+
+  it("finds by name, phone, role as written for people, and status", () => {
+    expect(ids("")).toEqual(["a", "b", "c"]);
+    expect(ids("wairimu")).toEqual(["a"]);
+    expect(ids("0722")).toEqual(["b"]);
+    expect(ids("assistant manager")).toEqual(["c"]);
+    expect(ids("manager")).toEqual(["a", "c"]);
+    expect(ids("switched off")).toEqual(["b"]);
+    expect(ids("KITCHEN off")).toEqual(["b"]);
+    expect(ids("kitchen wairimu")).toEqual([]);
+  });
+
+  it("narrows the table as the admin types, and says how many are shown", async () => {
+    state.profiles = [
+      { id: "11111111-aaaa", full_name: "Wairimu", role: "manager", phone: "0711000111", is_active: true, created_at: NOW },
+      { id: "22222222-bbbb", full_name: "Otieno", role: "kitchen", phone: "0722000222", is_active: true, created_at: NOW },
+    ];
+    show();
+    const box = await screen.findByRole("searchbox", { name: "Search users" });
+    expect(screen.getByText("2 users")).toBeTruthy();
+    fireEvent.change(box, { target: { value: "otieno" } });
+    expect(screen.getByText("1 of 2 users")).toBeTruthy();
+    expect(screen.queryByText("Wairimu")).toBeNull();
+    expect(screen.getByText("Otieno")).toBeTruthy();
+    fireEvent.change(box, { target: { value: "nobody" } });
+    expect(screen.getByText("No user matches “nobody”.")).toBeTruthy();
+    fireEvent.change(box, { target: { value: "" } });
+    expect(screen.getByText("Wairimu")).toBeTruthy();
   });
 });
 

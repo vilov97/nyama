@@ -50,7 +50,7 @@ export const ADMIN_SHORTCUTS: ReadonlyArray<{ to: string; label: string; note: s
   { to: "/shop", label: "Shop", note: "The menu as customers see it" },
 ];
 
-const linkCls = "text-[0.65rem] font-bold text-neutral-900 underline underline-offset-2 hover:text-neutral-600";
+const linkCls = "text-sm font-semibold text-neutral-900 underline underline-offset-4 hover:text-neutral-600";
 
 function Tile({
   label,
@@ -66,12 +66,12 @@ function Tile({
   children: ReactNode;
 }) {
   return (
-    <section aria-label={label} className="flex flex-col border border-neutral-200 bg-white p-4">
-      <h3 className="mb-2 text-[0.6rem] font-bold uppercase tracking-[0.15em] text-neutral-400">{label}</h3>
+    <section aria-label={label} className="flex flex-col rounded-md border border-neutral-200 bg-neutral-50 p-4 sm:p-5">
+      <h3 className="mb-2 text-xs font-bold uppercase tracking-[0.14em] text-neutral-600">{label}</h3>
       <div className="flex-1">
-        {failed ? <p className="text-xs text-red-700">Could not load.</p> : children}
+        {failed ? <p className="text-sm text-red-700">Could not load.</p> : children}
       </div>
-      <p className="mt-3">
+      <p className="mt-4">
         <Link to={to} className={linkCls}>
           {linkText}
         </Link>
@@ -80,9 +80,9 @@ function Tile({
   );
 }
 
-const bigCls = "text-2xl font-bold tracking-tighter text-neutral-900";
-const captionCls = "mt-1 text-[0.7rem] leading-relaxed text-neutral-600";
-const warnCls = "mt-1 text-[0.7rem] font-bold leading-relaxed text-red-700";
+const bigCls = "text-3xl font-bold tabular-nums tracking-tight text-neutral-900";
+const captionCls = "mt-1.5 text-sm leading-relaxed text-neutral-600";
+const warnCls = "mt-1.5 text-sm font-semibold leading-relaxed text-red-700";
 
 /**
  * The top of the admin page: what is happening in the shop right now, and the
@@ -195,10 +195,10 @@ export default function AdminOverview() {
       <Card title="Today at a glance">
         {error && <div className={portalErrorCls}>{error}</div>}
         {loading ? (
-          <p className="py-6 text-center text-xs uppercase tracking-widest text-neutral-400">Loading…</p>
+          <p className="py-6 text-center text-xs uppercase tracking-widest text-neutral-500">Loading…</p>
         ) : (
           <>
-            <div className="mb-3">
+            <div className="mb-4">
               <Tile label="Open orders" failed={!orders} to="/manager?tab=orders" linkText="See the orders">
                 {orders && (
                   <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
@@ -212,11 +212,11 @@ export default function AdminOverview() {
                         <p className={captionCls}>None late.</p>
                       )}
                     </div>
-                    <dl className="flex flex-wrap gap-x-5 gap-y-2">
+                    <dl className="flex flex-wrap gap-x-7 gap-y-3">
                       {orders.stages.map((s) => (
                         <div key={s.id}>
-                          <dd className="text-base font-bold tracking-tight text-neutral-900">{s.count}</dd>
-                          <dt className="text-[0.6rem] uppercase tracking-wider text-neutral-500">{s.label}</dt>
+                          <dd className="text-xl font-bold tabular-nums tracking-tight text-neutral-900">{s.count}</dd>
+                          <dt className="text-xs uppercase tracking-wider text-neutral-600">{s.label}</dt>
                         </div>
                       ))}
                     </dl>
@@ -225,7 +225,7 @@ export default function AdminOverview() {
               </Tile>
             </div>
 
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
               <Tile label="Money in today" failed={!money} to="/manager?tab=money" linkText="See the money report">
                 {money && (
                   <>
@@ -266,7 +266,7 @@ export default function AdminOverview() {
                           )}
                         </>
                       )}
-                      <p className="mt-1 text-[0.6rem] leading-relaxed text-neutral-400">
+                      <p className="mt-1.5 text-xs leading-relaxed text-neutral-500">
                         From the weekly roster, not who has clocked in.
                       </p>
                     </>
@@ -295,7 +295,7 @@ export default function AdminOverview() {
                         </p>
                         {stock.out.length > 0 && <p className={warnCls}>Out: {stock.out.join(", ")}</p>}
                         {stock.low.length > 0 && (
-                          <p className="mt-1 text-[0.7rem] font-bold leading-relaxed text-amber-700">
+                          <p className="mt-1.5 text-sm font-semibold leading-relaxed text-amber-700">
                             Low: {stock.low.join(", ")}
                           </p>
                         )}
@@ -318,17 +318,17 @@ export default function AdminOverview() {
 
       <Card title="Go to">
         <nav aria-label="Working screens">
-          <ul className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+          <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             {ADMIN_SHORTCUTS.map((s) => (
               <li key={s.to}>
                 <Link
                   to={s.to}
-                  className="block h-full border border-neutral-300 px-3 py-2.5 no-underline transition-colors hover:border-neutral-900"
+                  className="block h-full rounded-md border border-neutral-300 px-3.5 py-3 no-underline transition-colors hover:border-neutral-900"
                 >
-                  <span className="block text-[0.7rem] font-bold uppercase tracking-widest text-neutral-900">
+                  <span className="block text-xs font-bold uppercase tracking-widest text-neutral-900">
                     {s.label}
                   </span>
-                  <span className="mt-0.5 block text-[0.65rem] leading-relaxed text-neutral-500">{s.note}</span>
+                  <span className="mt-1 block text-sm leading-relaxed text-neutral-600">{s.note}</span>
                 </Link>
               </li>
             ))}

@@ -188,7 +188,7 @@ export default function RosterPanel({ onChanged }: { onChanged?: () => void }) {
                     setDay(d.dow);
                     setNotice(null);
                   }}
-                  className={`flex cursor-pointer items-center gap-1.5 border px-2.5 py-1.5 text-[0.65rem] font-bold uppercase tracking-wider transition-colors ${
+                  className={`flex cursor-pointer items-center gap-1.5 border px-2.5 py-1.5 text-xs font-bold uppercase tracking-wider transition-colors ${
                     on
                       ? "border-neutral-900 bg-neutral-900 text-white"
                       : "border-neutral-300 bg-white text-neutral-600 hover:border-neutral-900 hover:text-neutral-900"
@@ -197,7 +197,7 @@ export default function RosterPanel({ onChanged }: { onChanged?: () => void }) {
                   <span aria-hidden className={`inline-block h-2 w-2 rounded-full ${DOT_CLS[status]}`} />
                   {d.short}
                   {isToday && (
-                    <span className={`font-normal normal-case tracking-normal ${on ? "text-[#ffe500]" : "text-neutral-400"}`}>
+                    <span className={`font-normal normal-case tracking-normal ${on ? "text-[#ffe500]" : "text-neutral-500"}`}>
                       today
                     </span>
                   )}
@@ -205,7 +205,7 @@ export default function RosterPanel({ onChanged }: { onChanged?: () => void }) {
               );
             })}
           </div>
-          <p className="mb-4 flex flex-wrap gap-x-4 gap-y-1 text-[0.65rem] text-neutral-500">
+          <p className="mb-4 flex flex-wrap gap-x-4 gap-y-1 text-xs text-neutral-500">
             {(["covered", "gaps", "empty"] as DayStatus[]).map((s) => (
               <span key={s} className="inline-flex items-center gap-1.5">
                 <span aria-hidden className={`inline-block h-2 w-2 rounded-full ${DOT_CLS[s]}`} />
@@ -229,7 +229,7 @@ export default function RosterPanel({ onChanged }: { onChanged?: () => void }) {
                   {data.shifts.map((sh) => (
                     <th key={sh.code} className={`${thCls} text-center`}>
                       {sh.label}
-                      <span className="block font-normal normal-case tracking-normal text-neutral-400">
+                      <span className="block font-normal normal-case tracking-normal text-neutral-500">
                         {timeRange(sh.start_time, sh.end_time)}
                         {sh.is_current && selected === data.today ? " · on now" : ""}
                       </span>
@@ -242,7 +242,7 @@ export default function RosterPanel({ onChanged }: { onChanged?: () => void }) {
                   <tr key={person.id}>
                     <td className={tdCls}>
                       <span className="font-bold text-neutral-900">{name(person)}</span>
-                      <span className="block text-[0.6rem] text-neutral-400">{ROLE_LABEL[person.role]}</span>
+                      <span className="block text-[0.7rem] text-neutral-500">{ROLE_LABEL[person.role]}</span>
                     </td>
                     {data.shifts.map((sh) => {
                       const key = tickKey(person.id, selected, sh.code);
@@ -267,14 +267,14 @@ export default function RosterPanel({ onChanged }: { onChanged?: () => void }) {
               </tbody>
               <tfoot>
                 <tr>
-                  <th scope="row" className={`${tdCls} text-left text-[0.6rem] font-bold uppercase tracking-[0.15em] text-neutral-500`}>
+                  <th scope="row" className={`${tdCls} text-left text-[0.7rem] font-bold uppercase tracking-[0.15em] text-neutral-500`}>
                     On this shift
                   </th>
                   {data.shifts.map((sh) => {
                     const cover = shiftCover(data.staff, ticks, selected, sh.code);
                     const gaps = coverGaps(cover);
                     return (
-                      <td key={sh.code} className={`${tdCls} text-center text-[0.65rem]`} data-shift={sh.code}>
+                      <td key={sh.code} className={`${tdCls} text-center text-xs`} data-shift={sh.code}>
                         <span className="block text-neutral-700">{coverText(cover)}</span>
                         {gaps.length > 0 && (
                           <span className="block font-bold text-red-600">{gaps.join(" · ")}</span>
@@ -297,10 +297,10 @@ export default function RosterPanel({ onChanged }: { onChanged?: () => void }) {
               {copying ? "Copying…" : `Copy ${dayName(selected)} to every other day`}
             </button>
             {dayIsEmpty && (
-              <span className="text-[0.65rem] text-neutral-500">Tick someone first: there is nothing to copy.</span>
+              <span className="text-xs text-neutral-500">Tick someone first: there is nothing to copy.</span>
             )}
           </div>
-          <p className="pt-3 text-[0.65rem] leading-relaxed text-neutral-400">
+          <p className="pt-3 text-xs leading-relaxed text-neutral-500">
             The manager, an assistant manager and the admin each count as the manager on a shift. Accounts
             that are switched off are not listed and not counted. The roster is the plan: it does not
             record who actually came in.

@@ -444,3 +444,58 @@ export function countText(shown: number, total: number, filtered: boolean): stri
   const noun = total === 1 ? "entry" : "entries";
   return shown < total ? `Showing ${shown} of ${total} ${noun}` : `${total} ${noun}`;
 }
+
+/* ----------------------------------------------------------------- search */
+
+/** How many entries a search reads at most, newest first. */
+export const SEARCH_CAP = 1000;
+/** How many it asks the database for at a time. */
+export const SEARCH_PAGE = 200;
+
+/** Lower case, and without accents, so "wanjiku" finds "Wanjikũ". */
+const fold = (s: string): string => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+
+/** The words of a search, as typed: "  Beef   price " is ["beef", "price"]. */
+export const searchWords = (query: string): string[] => fold(query).split(/\s+/).filter(Boolean);
+
+/**
+ * Everything an entry shows on screen, as one line to search in: the day and
+ * time, who did it, the kind of action, the sentence and its detail lines.
+ * Searching this means a search finds exactly what can be read, and nothing
+ * that cannot.
+ */
+export function searchText(row: TrailRow, today: string): string {
+  const who = actorText(row);
+  const what = entryText(row, today);
+  const day = row.at ? trailDay(shopDate(row.at), today) : "";
+  const time = row.at ? shopTime(row.at) : "";
+  const date = row.at ? shopDate(row.at) : "";
+  return fold([day, date, time, who.name, who.note ?? "", actionLabel(row.action), what.text, ...what.lines].join(" \n "));
+}
+
+/** The entries that hold every word of the search, in the order they came. No words means all of them. */
+export function searchRows(rows: readonly TrailRow[], query: string, today: string): TrailRow[] {
+  const words = searchWords(query);
+  if (words.length === 0) return [...rows];
+  return rows.filter((row) => {
+    const text = searchText(row, today);
+    return words.every((w) => text.includes(w));
+  });
+}
+
+/**
+ * What the count line says for a search. `read` is how many entries were
+ * looked through and `total` how many the filters match in all; when the
+ * search stopped at its limit, it says so instead of implying it saw them all.
+ */
+export function searchCountText(found: number, read: number, total: number, query: string): string {
+  const q = query.trim();
+  const base =
+    found === 0
+      ? `Nothing found for “${q}”`
+      : `${found} ${found === 1 ? "entry" : "entries"} found for “${q}”`;
+  if (read < total) {
+    return `${base} in the newest ${read.toLocaleString("en-KE")} of ${total.toLocaleString("en-KE")} entries. Set the days to search older ones.`;
+  }
+  return `${base}.`;
+}

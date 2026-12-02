@@ -105,7 +105,7 @@ const isSentBack = (o: Pick<DeliveryOrder, "cook_status" | "kitchen_return_reaso
 /** Orders that still need (or already have) a rider — delivered/cancelled are history. */
 const LIVE_STATUSES = ["pending", "accepted", "preparing", "ready", "assigned", "picked_up"];
 
-const kickerCls = "text-[0.55rem] font-bold uppercase tracking-[0.15em] text-neutral-400";
+const kickerCls = "text-[0.7rem] font-bold uppercase tracking-[0.15em] text-neutral-500";
 
 /**
  * Dispatch: the manager hands the day's deliveries to riders.
@@ -528,7 +528,7 @@ export default function DispatchBoard() {
     <div className="mb-6 border border-neutral-200 bg-white">
       <div className="flex flex-wrap items-end justify-between gap-3 border-b border-neutral-200 px-4 py-3">
         <div>
-          <p className="text-[0.6rem] font-bold uppercase tracking-[0.15em] text-neutral-400">
+          <p className="text-[0.7rem] font-bold uppercase tracking-[0.15em] text-neutral-500">
             Dispatch · {dayName}
           </p>
           <h2 className="text-lg font-light tracking-tighter text-neutral-900">
@@ -547,7 +547,7 @@ export default function DispatchBoard() {
         <button
           onClick={() => void load()}
           disabled={loading || busy}
-          className="cursor-pointer border border-neutral-900 bg-white px-3 py-1.5 text-[0.6rem] font-bold uppercase tracking-widest text-neutral-900 transition-colors hover:bg-neutral-900 hover:text-white disabled:opacity-50"
+          className="cursor-pointer border border-neutral-900 bg-white px-3 py-1.5 text-[0.7rem] font-bold uppercase tracking-widest text-neutral-900 transition-colors hover:bg-neutral-900 hover:text-white disabled:opacity-50"
         >
           {loading ? "Refreshing…" : "Refresh"}
         </button>
@@ -563,14 +563,14 @@ export default function DispatchBoard() {
               role="tab"
               aria-selected={active}
               onClick={() => pickDay(d.date)}
-              className={`flex shrink-0 cursor-pointer items-center gap-2 px-4 py-2.5 text-[0.65rem] font-bold uppercase tracking-widest transition-colors ${
+              className={`flex shrink-0 cursor-pointer items-center gap-2 px-4 py-2.5 text-xs font-bold uppercase tracking-widest transition-colors ${
                 active ? "bg-neutral-900 text-white" : "bg-white text-neutral-600 hover:text-neutral-900"
               }`}
             >
               {d.label}
               <span
                 className={`px-1.5 py-0.5 font-mono tabular-nums ${
-                  active ? "bg-[#ffe500] text-neutral-900" : "bg-neutral-100 text-neutral-500"
+                  active ? "bg-[#ffe500] text-neutral-900" : "bg-neutral-100 text-neutral-600"
                 }`}
               >
                 {d.count}
@@ -595,7 +595,7 @@ export default function DispatchBoard() {
             <button
               type="button"
               onClick={() => setQuery("")}
-              className="shrink-0 cursor-pointer border border-neutral-300 px-2.5 py-2 text-[0.6rem] font-bold uppercase tracking-widest text-neutral-600 hover:border-neutral-900 hover:text-neutral-900"
+              className="shrink-0 cursor-pointer border border-neutral-300 px-2.5 py-2 text-[0.7rem] font-bold uppercase tracking-widest text-neutral-600 hover:border-neutral-900 hover:text-neutral-900"
             >
               Clear
             </button>
@@ -613,7 +613,7 @@ export default function DispatchBoard() {
                 key={d.date}
                 type="button"
                 onClick={() => pickDay(d.date)}
-                className="cursor-pointer border border-amber-300 bg-amber-50 px-1.5 py-0.5 text-[0.6rem] font-bold uppercase tracking-wider text-amber-900 hover:border-amber-500"
+                className="cursor-pointer border border-amber-300 bg-amber-50 px-1.5 py-0.5 text-[0.7rem] font-bold uppercase tracking-wider text-amber-900 hover:border-amber-500"
               >
                 {d.label}: {d.hits} more
               </button>
@@ -646,23 +646,23 @@ export default function DispatchBoard() {
           <div className="pointer-events-none absolute right-3 top-3 z-[500] max-h-[45%] overflow-auto border border-neutral-200 bg-white/95 px-2.5 py-2 shadow-sm">
             <p className={`mb-1.5 ${kickerCls}`}>Directions</p>
             {routes.length === 0 ? (
-              <p className="text-[0.65rem] text-neutral-400">No routes defined.</p>
+              <p className="text-xs text-neutral-500">No routes defined.</p>
             ) : (
               routes.map((r) => {
                 const count = rows.filter((row) => row.route?.id === r.id).length;
                 return (
-                  <p key={r.id} className="flex items-center gap-1.5 text-[0.65rem] text-neutral-700">
+                  <p key={r.id} className="flex items-center gap-1.5 text-xs text-neutral-700">
                     <span
                       className="inline-block h-2.5 w-2.5 shrink-0 rounded-full"
                       style={{ background: pinColor(r.color) }}
                     />
                     <span className="truncate">{r.name}</span>
-                    <span className="ml-auto pl-2 font-mono text-[0.6rem] text-neutral-400">{count}</span>
+                    <span className="ml-auto pl-2 font-mono text-[0.7rem] text-neutral-500">{count}</span>
                   </p>
                 );
               })
             )}
-            <p className="mt-1.5 flex items-center gap-1.5 border-t border-neutral-200 pt-1.5 text-[0.6rem] text-neutral-500">
+            <p className="mt-1.5 flex items-center gap-1.5 border-t border-neutral-200 pt-1.5 text-[0.7rem] text-neutral-500">
               <span className="inline-block h-2.5 w-2.5 shrink-0 bg-neutral-900 ring-2 ring-[#ffe500]" /> Butchery
             </p>
           </div>
@@ -705,7 +705,7 @@ export default function DispatchBoard() {
                 </div>
                 <button
                   onClick={() => openCustomer(null)}
-                  className="shrink-0 cursor-pointer border border-neutral-300 px-2 py-1 text-[0.6rem] font-bold uppercase tracking-widest text-neutral-500 hover:border-neutral-900 hover:text-neutral-900"
+                  className="shrink-0 cursor-pointer border border-neutral-300 px-2 py-1 text-[0.7rem] font-bold uppercase tracking-widest text-neutral-500 hover:border-neutral-900 hover:text-neutral-900"
                 >
                   Close
                 </button>
@@ -717,7 +717,7 @@ export default function DispatchBoard() {
                   type="button"
                   disabled={busy}
                   onClick={() => setEditingId(selected.id)}
-                  className="cursor-pointer border border-neutral-900 bg-white px-3 py-2 text-[0.65rem] font-bold uppercase tracking-widest text-neutral-900 transition-colors hover:bg-neutral-900 hover:text-white disabled:opacity-50"
+                  className="cursor-pointer border border-neutral-900 bg-white px-3 py-2 text-xs font-bold uppercase tracking-widest text-neutral-900 transition-colors hover:bg-neutral-900 hover:text-white disabled:opacity-50"
                 >
                   Edit order
                 </button>
@@ -730,7 +730,7 @@ export default function DispatchBoard() {
                       setReturning((v) => !v);
                       setError(null);
                     }}
-                    className={`cursor-pointer border px-3 py-2 text-[0.65rem] font-bold uppercase tracking-widest transition-colors disabled:opacity-50 ${
+                    className={`cursor-pointer border px-3 py-2 text-xs font-bold uppercase tracking-widest transition-colors disabled:opacity-50 ${
                       returning
                         ? "border-amber-600 bg-amber-100 text-amber-900"
                         : "border-amber-300 bg-amber-50 text-amber-900 hover:border-amber-600"
@@ -741,7 +741,7 @@ export default function DispatchBoard() {
                 )}
               </div>
               {selected.cook_status !== "ready" && (
-                <p className="mt-1.5 text-[0.65rem] text-neutral-500">
+                <p className="mt-1.5 text-xs text-neutral-500">
                   {isSentBack(selected)
                     ? "The kitchen is redoing this order."
                     : "Still with the kitchen: it can be returned once the kitchen marks it ready."}
@@ -750,7 +750,7 @@ export default function DispatchBoard() {
 
               {returning && selected.cook_status === "ready" && (
                 <div className="mt-2 border border-amber-200 bg-amber-50 p-2.5">
-                  <label htmlFor="dispatch-return-reason" className="block text-[0.65rem] font-semibold text-amber-900">
+                  <label htmlFor="dispatch-return-reason" className="block text-xs font-semibold text-amber-900">
                     What should the kitchen fix? The cooks see this on the order.
                   </label>
                   <div className="mt-1.5 flex flex-wrap gap-1">
@@ -759,7 +759,7 @@ export default function DispatchBoard() {
                         key={r}
                         type="button"
                         onClick={() => setReturnReason(r)}
-                        className="cursor-pointer border border-amber-300 bg-white px-2 py-1 text-[0.65rem] text-amber-900 hover:border-amber-600"
+                        className="cursor-pointer border border-amber-300 bg-white px-2 py-1 text-xs text-amber-900 hover:border-amber-600"
                       >
                         {r}
                       </button>
@@ -778,12 +778,12 @@ export default function DispatchBoard() {
                       type="button"
                       disabled={busy || returnReason.trim().length < 3}
                       onClick={() => void returnToKitchen(selected)}
-                      className="cursor-pointer border border-neutral-900 bg-neutral-900 px-3 py-1.5 text-[0.65rem] font-bold uppercase tracking-widest text-white transition-colors hover:bg-amber-700 disabled:cursor-not-allowed disabled:opacity-40"
+                      className="cursor-pointer border border-neutral-900 bg-neutral-900 px-3 py-1.5 text-xs font-bold uppercase tracking-widest text-white transition-colors hover:bg-amber-700 disabled:cursor-not-allowed disabled:opacity-40"
                     >
                       {busy ? "Sending…" : "Send back"}
                     </button>
                   </div>
-                  <p className="mt-1.5 text-[0.65rem] text-amber-900">
+                  <p className="mt-1.5 text-xs text-amber-900">
                     {selected.assignment?.status === "picked_up"
                       ? `${selected.rider?.full_name || "The rider"} has already picked this up and will have to bring it back.`
                       : selected.rider
@@ -819,8 +819,8 @@ export default function DispatchBoard() {
                       >
                         <span>{rider.full_name || "Rider"}</span>
                         <span
-                          className={`font-mono text-[0.6rem] font-normal ${
-                            over ? "text-red-600" : isCurrent ? "text-[#ffe500]" : "text-neutral-400"
+                          className={`font-mono text-[0.7rem] font-normal ${
+                            over ? "text-red-600" : isCurrent ? "text-[#ffe500]" : "text-neutral-500"
                           }`}
                         >
                           {count}/{rider.max_stops}
@@ -833,7 +833,7 @@ export default function DispatchBoard() {
                     <button
                       disabled={busy}
                       onClick={() => void assign(selected, null)}
-                      className="cursor-pointer border border-red-200 bg-red-50 px-3 py-2 text-[0.65rem] font-bold uppercase tracking-widest text-red-700 transition-colors hover:bg-red-100 disabled:opacity-50"
+                      className="cursor-pointer border border-red-200 bg-red-50 px-3 py-2 text-xs font-bold uppercase tracking-widest text-red-700 transition-colors hover:bg-red-100 disabled:opacity-50"
                     >
                       Remove this order
                     </button>
@@ -856,12 +856,12 @@ export default function DispatchBoard() {
                 type="button"
                 aria-pressed={onlyUnassigned}
                 onClick={() => setOnlyUnassigned((v) => !v)}
-                className={`cursor-pointer border px-2 py-1 text-[0.55rem] font-bold uppercase tracking-[0.15em] transition-colors ${
+                className={`cursor-pointer border px-2 py-1 text-[0.7rem] font-bold uppercase tracking-[0.15em] transition-colors ${
                   onlyUnassigned
                     ? "border-neutral-900 bg-neutral-900 text-white"
                     : unassigned.length > 0
                       ? "border-amber-300 bg-amber-50 text-amber-800 hover:border-amber-500"
-                      : "border-neutral-200 text-neutral-400"
+                      : "border-neutral-200 text-neutral-500"
                 }`}
               >
                 Unassigned · {unassigned.length}
@@ -869,11 +869,11 @@ export default function DispatchBoard() {
             </div>
 
             {rows.length === 0 ? (
-              <p className="mt-2 text-[0.7rem] text-neutral-400">
+              <p className="mt-2 text-[0.7rem] text-neutral-500">
                 {loading ? "Loading…" : `No deliveries booked ${dayPhrase === "today" || dayPhrase === "tomorrow" ? "for " : ""}${dayPhrase}.`}
               </p>
             ) : listed.length === 0 ? (
-              <p className="mt-2 text-[0.7rem] text-neutral-400">
+              <p className="mt-2 text-[0.7rem] text-neutral-500">
                 {searching
                   ? `No customer or rider ${dayPhrase} matches “${query.trim()}”.`
                   : `Every delivery ${dayPhrase} has a rider.`}
@@ -905,18 +905,18 @@ export default function DispatchBoard() {
                           <span className="block truncate font-semibold text-neutral-900">
                             {customerName(row)}
                           </span>
-                          <span className="block truncate text-[0.6rem] text-neutral-500">
+                          <span className="block truncate text-[0.7rem] text-neutral-500">
                             {customerAddress(row) || (row.coord ? "Pinned on the map" : "No address, no pin")}
                           </span>
-                          <span className={`block truncate text-[0.6rem] ${DUE_CLS[due.tone]}`}>{due.text}</span>
+                          <span className={`block truncate text-[0.7rem] ${DUE_CLS[due.tone]}`}>{due.text}</span>
                         </span>
                         <span
-                          className={`shrink-0 text-[0.55rem] font-bold uppercase tracking-wider ${
+                          className={`shrink-0 text-[0.7rem] font-bold uppercase tracking-wider ${
                             isSentBack(row)
                               ? "text-amber-700"
                               : row.cook_status === "ready" || row.cook_status === "done"
                                 ? "text-green-700"
-                                : "text-neutral-400"
+                                : "text-neutral-500"
                           }`}
                         >
                           {isSentBack(row) ? "Sent back" : COOK_LABEL[row.cook_status] ?? row.cook_status}
@@ -948,7 +948,7 @@ export default function DispatchBoard() {
                           disabled={busy}
                           aria-label={`Edit order for ${customerName(row)}`}
                           onClick={() => setEditingId(row.id)}
-                          className="shrink-0 cursor-pointer border border-neutral-300 px-2.5 py-1.5 text-[0.6rem] font-bold uppercase tracking-widest text-neutral-700 transition-colors hover:border-neutral-900 hover:text-neutral-900 disabled:opacity-50"
+                          className="shrink-0 cursor-pointer border border-neutral-300 px-2.5 py-1.5 text-[0.7rem] font-bold uppercase tracking-widest text-neutral-700 transition-colors hover:border-neutral-900 hover:text-neutral-900 disabled:opacity-50"
                         >
                           Edit
                         </button>
@@ -970,7 +970,7 @@ export default function DispatchBoard() {
                 type="button"
                 onClick={() => void copySheet()}
                 disabled={going.length === 0}
-                className="cursor-pointer border border-neutral-300 px-2 py-1 text-[0.55rem] font-bold uppercase tracking-[0.15em] text-neutral-600 transition-colors hover:border-neutral-900 hover:text-neutral-900 disabled:cursor-not-allowed disabled:opacity-40"
+                className="cursor-pointer border border-neutral-300 px-2 py-1 text-[0.7rem] font-bold uppercase tracking-[0.15em] text-neutral-600 transition-colors hover:border-neutral-900 hover:text-neutral-900 disabled:cursor-not-allowed disabled:opacity-40"
               >
                 {copyState === "copied" ? "Copied" : "Copy list"}
               </button>
@@ -983,20 +983,20 @@ export default function DispatchBoard() {
                 value={sheetText}
                 onFocus={(e) => e.currentTarget.select()}
                 rows={Math.min(12, sheetText.split("\n").length + 1)}
-                className="mb-2 w-full border border-neutral-300 bg-neutral-50 p-2 font-mono text-[0.65rem] text-neutral-800"
+                className="mb-2 w-full border border-neutral-300 bg-neutral-50 p-2 font-mono text-xs text-neutral-800"
               />
             )}
 
             {staff.length === 0 ? (
-              <p className="text-[0.7rem] text-neutral-400">
+              <p className="text-[0.7rem] text-neutral-500">
                 No active riders. Register a rider under Staff.
               </p>
             ) : going.length === 0 ? (
-              <p className="text-[0.7rem] text-neutral-400">
+              <p className="text-[0.7rem] text-neutral-500">
                 No rider has a delivery {dayPhrase} yet.
               </p>
             ) : goingShown.length === 0 ? (
-              <p className="text-[0.7rem] text-neutral-400">
+              <p className="text-[0.7rem] text-neutral-500">
                 No rider going out {dayPhrase} matches “{query.trim()}”.
               </p>
             ) : (
@@ -1018,16 +1018,16 @@ export default function DispatchBoard() {
                             {run.rider.full_name || "Rider"}
                           </span>
                           {run.rider.phone && (
-                            <span className="block text-[0.6rem] text-neutral-500">{run.rider.phone}</span>
+                            <span className="block text-[0.7rem] text-neutral-500">{run.rider.phone}</span>
                           )}
                         </span>
                         <span
-                          className={`shrink-0 font-mono text-[0.6rem] ${
+                          className={`shrink-0 font-mono text-[0.7rem] ${
                             run.cap === "over"
                               ? "text-red-600"
                               : run.cap === "near"
                                 ? "text-amber-600"
-                                : "text-neutral-400"
+                                : "text-neutral-500"
                           }`}
                         >
                           {capacityLabel(run.stops.length, run.rider.max_stops)}
@@ -1046,13 +1046,13 @@ export default function DispatchBoard() {
                         {run.stops.map((stop, i) => (
                           <li
                             key={stop.id}
-                            className={`flex gap-2 text-[0.65rem] ${
+                            className={`flex gap-2 text-xs ${
                               searching && !riderMatches(run.rider) && !rowMatches(stop)
-                                ? "text-neutral-400"
+                                ? "text-neutral-500"
                                 : "text-neutral-700"
                             }`}
                           >
-                            <span className="w-3 shrink-0 text-right font-mono text-neutral-400">{i + 1}</span>
+                            <span className="w-3 shrink-0 text-right font-mono text-neutral-500">{i + 1}</span>
                             <button
                               onClick={() => {
                                 openCustomer(stop.id);
@@ -1070,10 +1070,10 @@ export default function DispatchBoard() {
                         ))}
                       </ol>
                       <div className="mt-1.5 flex items-center justify-between gap-2">
-                        <span className="text-[0.6rem] text-neutral-500">
+                        <span className="text-[0.7rem] text-neutral-500">
                           ≈ {formatKm(run.distanceKm)} round trip
                         </span>
-                        <label className="flex cursor-pointer items-center gap-1 text-[0.6rem] text-neutral-500">
+                        <label className="flex cursor-pointer items-center gap-1 text-[0.7rem] text-neutral-500">
                           <input
                             type="checkbox"
                             checked={showRoute[run.rider.id] !== false}
@@ -1091,7 +1091,7 @@ export default function DispatchBoard() {
             )}
 
             {freeShown.length > 0 && (
-              <p className="mt-2 text-[0.65rem] text-neutral-500">
+              <p className="mt-2 text-xs text-neutral-500">
                 <span className="font-semibold text-neutral-700">Free {dayPhrase}:</span>{" "}
                 {freeShown.map((run) => run.rider.full_name || "Rider").join(", ")}
               </p>

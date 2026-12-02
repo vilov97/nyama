@@ -43,12 +43,30 @@ person by their email, and a line says "This account has since been removed",
 | Action | one kind of action. Only kinds that are in the log are offered. |
 | From day, To day | Nairobi days, both included. One of the two alone is allowed. |
 
-"Today" and "Last 7 days" fill in the two days. "Clear filters" empties all
-four. The filters combine. The count on the right is the number of matching
+"Today" and "Last 7 days" fill in the two days. "Clear all" empties the four
+filters and the search box. The filters combine. The count on the right is the number of matching
 entries; 50 are shown at a time and "Show older entries" fetches the next 50.
 
 If the first day is after the last day the screen says so and asks nothing of
 the database.
+
+## Search
+
+Added 2026-12-02. A search box sits above the filters.
+
+- Type words and press **Search** (or Enter). Typing alone changes nothing.
+- It looks at what is on the screen for each entry: the person, their role,
+  the sentence, the detail lines and the tag. So `beef price`, `#1e746b`, a
+  customer's name or `password` all work.
+- Every word must be in the entry. Capital letters and accents do not matter.
+- It works together with the filters: the search runs over the entries the
+  filters let through.
+- It reads the newest 1,000 matching entries, 200 at a time. If the log holds
+  more than that, the line says "in the newest 1,000 of N entries" and asks
+  you to set the days to reach older ones.
+- "Show older entries" is hidden while a search is on; all results are listed.
+
+Each day heading now carries the number of entries under it.
 
 ## Wording for each action
 
@@ -60,13 +78,13 @@ the database.
 | `delivery_window.removed` | Time slot removed | Removed the time slot 06:00–08:00, which took up to 4 orders. |
 | `menu.price_changed` | Price changed | Changed the price of Beef Premium from KSh 720 to KSh 900. |
 | `order.edited` | Order edited | Edited order #1e746b for Demo Customer. |
-| `order.payment` | Payment recorded | Marked order #8d7b50 for Mbeche as paid: KSh 1,570 by M-Pesa. |
+| `order.payment` | Payment recorded | Marked order #8d7b50 for Baraka as paid: KSh 1,570 by M-Pesa. |
 | `order.placed_for_staff` | Staff order placed | Placed order #1e746b for Kip (Rider): KSh 1,200. |
-| `order.returned_to_kitchen` | Order sent back to kitchen | Sent order #8d7b50 for Mbeche back to the kitchen. |
-| `profile.privilege_change` | Role or access changed | Changed the role of Mbeche Steve from Customer to Assistant manager. / Switched the account of Kip off. |
-| `staff.register` | Staff registered | Registered Mbeche Steve as Assistant manager. |
+| `order.returned_to_kitchen` | Order sent back to kitchen | Sent order #8d7b50 for Baraka back to the kitchen. |
+| `profile.privilege_change` | Role or access changed | Changed the role of Baraka Tom from Customer to Assistant manager. / Switched the account of Kip off. |
+| `staff.register` | Staff registered | Registered Baraka Tom as Assistant manager. |
 | `staff.promote` | Customer made staff | Made Kip, who had a customer account, Kitchen. |
-| `staff.password_reset` | Password reset | Reset the password of Mbeche Steve. |
+| `staff.password_reset` | Password reset | Reset the password of Baraka Tom. |
 | `staff.removed` | Staff account removed | Removed the staff account of demo-admin@kwamaiko.test (Admin). |
 | `staff.retired` | Staff account switched off | Switched off the staff account of rbac-manager@kwamaiko.test. |
 | `customer.created` | Customer account created | Created a customer account for Demo Customer. |

@@ -282,7 +282,7 @@ export default function ShopSetupPanel() {
                       }}
                       className={`${fieldCls} ${wrong ? "border-red-500" : ""}`}
                     />
-                    <p id={`${id}-help`} className="mt-1 text-[0.65rem] leading-relaxed text-neutral-500">
+                    <p id={`${id}-help`} className="mt-1 text-xs leading-relaxed text-neutral-500">
                       {f.help}
                     </p>
                   </div>
@@ -325,7 +325,7 @@ export default function ShopSetupPanel() {
             <dl className="grid gap-px border border-neutral-200 bg-neutral-200 sm:grid-cols-2 lg:grid-cols-4">
               {SETTING_FIELDS.map((f) => (
                 <div key={f.key} className="bg-white p-3">
-                  <dt className="text-[0.6rem] font-bold uppercase tracking-[0.15em] text-neutral-400">{f.label}</dt>
+                  <dt className="text-[0.7rem] font-bold uppercase tracking-[0.15em] text-neutral-500">{f.label}</dt>
                   <dd className="mt-1 text-sm font-bold text-neutral-900">{settingText(f.key, settings[f.key])}</dd>
                 </div>
               ))}
@@ -375,7 +375,7 @@ export default function ShopSetupPanel() {
                     <div className="min-w-[8.5rem]">
                       <p className={`text-sm font-bold ${w.is_active ? "text-neutral-900" : "text-neutral-500"}`}>{label}</p>
                       <p
-                        className={`text-[0.6rem] font-bold uppercase tracking-[0.15em] ${
+                        className={`text-[0.7rem] font-bold uppercase tracking-[0.15em] ${
                           w.is_active ? "text-green-700" : "text-neutral-500"
                         }`}
                       >
@@ -447,7 +447,7 @@ export default function ShopSetupPanel() {
                       />
                       {editWarning && <p className={`mt-3 ${warnCls}`}>{editWarning}</p>}
                       {editOverlap.length > 0 && (
-                        <p className="mt-2 text-[0.65rem] leading-relaxed text-neutral-500">
+                        <p className="mt-2 text-xs leading-relaxed text-neutral-500">
                           Overlaps {editOverlap.join(" and ")}. That is allowed; a customer sees both.
                         </p>
                       )}
@@ -476,7 +476,7 @@ export default function ShopSetupPanel() {
         )}
 
         <form onSubmit={(e) => void submitNew(e)} noValidate aria-label="Add a slot">
-          <h3 className="mb-2 text-[0.65rem] font-bold uppercase tracking-[0.15em] text-neutral-900">Add a slot</h3>
+          <h3 className="mb-2 text-xs font-bold uppercase tracking-[0.15em] text-neutral-900">Add a slot</h3>
           {slotError?.where === "new" && (
             <div role="alert" className={portalErrorCls}>
               {slotError.text}
@@ -492,7 +492,7 @@ export default function ShopSetupPanel() {
             }}
           />
           {newOverlap.length > 0 && (
-            <p className="mt-2 text-[0.65rem] leading-relaxed text-neutral-500">
+            <p className="mt-2 text-xs leading-relaxed text-neutral-500">
               Overlaps {newOverlap.join(" and ")}. That is allowed; a customer sees both.
             </p>
           )}

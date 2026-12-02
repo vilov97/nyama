@@ -10,6 +10,10 @@ import {
   groupByDay,
   hasFilters,
   parseTrail,
+  searchCountText,
+  searchRows,
+  searchText,
+  searchWords,
   trailArgs,
   trailDay,
   type TrailRow,
@@ -380,5 +384,65 @@ describe("reading the database's answer", () => {
     expect(entryText(page.rows[0]!, TODAY).text).toBe("Edited order #.");
     expect(page.people).toEqual([{ id: "p", name: "Unnamed account", role: null, gone: false }]);
     expect(page.actions).toEqual(["a.b"]);
+  });
+});
+
+describe("search", () => {
+  const price = row({ id: 2, at: "2026-11-30T17:35:31Z", action: "menu.price_changed", object_type: "menu_items", subject: "Beef Premium", details: { from_ksh: 720, to_ksh: 900, by_role: "manager" } });
+  const edit = row({ id: 3, details: { changed: ["address"], before: { address: "Spring valley 52" }, after: { address: "Kilimani Rd 9" } } });
+  const named = row({ id: 4, action: "staff.register", object_type: "profiles", object_id: "p", subject: "Wanjikũ Njoroge", details: { role: "kitchen", email: "w@example.com" } });
+  const all = [edit, price, named];
+  const ids = (q: string) => searchRows(all, q, TODAY).map((r) => r.id);
+
+  it("splits what was typed into words", () => {
+    expect(searchWords("  Beef   PRICE ")).toEqual(["beef", "price"]);
+    expect(searchWords("   ")).toEqual([]);
+  });
+
+  it("returns everything when nothing was typed", () => {
+    expect(ids("")).toEqual([3, 2, 4]);
+    expect(ids("   ")).toEqual([3, 2, 4]);
+  });
+
+  it("finds by sentence, name, label, role, detail line, amount, order number, day and time", () => {
+    expect(ids("price of beef")).toEqual([2]);
+    expect(ids("wairimu")).toEqual([3, 2, 4]);
+    expect(ids("price changed")).toEqual([2]);
+    expect(ids("kitchen")).toEqual([4]);
+    expect(ids("kilimani")).toEqual([3]);
+    expect(ids("720")).toEqual([2]);
+    expect(ids("#1e746b")).toEqual([3]);
+    expect(ids("mon 30 nov")).toEqual([2]);
+    expect(ids("today")).toEqual([3, 4]);
+    expect(ids("20:35")).toEqual([2]);
+    expect(ids("2026-11-30")).toEqual([2]);
+  });
+
+  it("needs every word, in any order and any letter case", () => {
+    expect(ids("BEEF manager")).toEqual([2]);
+    expect(ids("manager beef")).toEqual([2]);
+    expect(ids("beef kitchen")).toEqual([]);
+  });
+
+  it("finds a name typed without its accents", () => {
+    expect(ids("wanjiku")).toEqual([4]);
+    expect(ids("Wanjikũ")).toEqual([4]);
+  });
+
+  it("searches only what is shown, never ids or codes", () => {
+    const text = searchText(price, TODAY);
+    expect(text).not.toContain("menu.price_changed");
+    expect(text).not.toContain("by_role");
+    expect(ids("menu.price_changed")).toEqual([]);
+    expect(ids("fe85-4b28")).toEqual([]);
+  });
+
+  it("says how many were found, and when it did not read them all", () => {
+    expect(searchCountText(3, 43, 43, " beef ")).toBe("3 entries found for “beef”.");
+    expect(searchCountText(1, 43, 43, "beef")).toBe("1 entry found for “beef”.");
+    expect(searchCountText(0, 43, 43, "beef")).toBe("Nothing found for “beef”.");
+    expect(searchCountText(2, 1000, 2600, "beef")).toBe(
+      "2 entries found for “beef” in the newest 1,000 of 2,600 entries. Set the days to search older ones."
+    );
   });
 });

@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "./AuthProvider";
 import { ROLE_LABEL, loginPathForRole } from "./roles";
+import { useTheme } from "../lib/theme";
 
 /**
  * The admin may open three staff screens. Without these links the only way
@@ -26,6 +27,9 @@ export default function PortalShell({
   const { user, role, roleError, signOutEverywhere } = useAuth();
   const navigate = useNavigate();
   const { pathname } = useLocation();
+  // Dark mode is for the staff screens. A customer's pages stay light, like the shop they came from.
+  const staff = Boolean(role) && role !== "customer";
+  const { theme, toggle: toggleTheme } = useTheme(staff);
 
   const handleSignOut = async () => {
     // Staff go back to the staff door, customers to theirs. Read the role
@@ -38,32 +42,43 @@ export default function PortalShell({
   return (
     <div className="min-h-screen bg-neutral-50">
       <header className="border-b border-neutral-200 bg-white">
-        <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-2 px-4 py-3">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3.5 sm:px-6 lg:px-8">
           <Link to="/" className="no-underline">
             <span className="text-lg font-light tracking-tighter text-neutral-900">
               KWAMAIKO<span className="font-black">NYAMA</span>
             </span>
           </Link>
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
             {role && (
-              <span className="bg-neutral-900 px-2 py-1 text-[0.6rem] font-bold uppercase tracking-widest text-[#ffe500]">
+              <span className="rounded bg-neutral-900 px-2.5 py-1 text-[0.7rem] font-bold uppercase tracking-widest text-[#ffe500]">
                 {ROLE_LABEL[role] ?? role}
               </span>
             )}
-            <span className="hidden text-xs text-neutral-500 sm:inline">
+            <span className="hidden text-sm text-neutral-600 md:inline">
               {user?.email}
             </span>
-            <button
-              onClick={handleSignOut}
-              className="cursor-pointer border border-neutral-300 px-3 py-1.5 text-[0.6rem] font-bold uppercase tracking-widest text-neutral-600 transition-colors hover:border-neutral-900 hover:text-neutral-900"
-            >
+            {staff && (
+              <button
+                type="button"
+                onClick={toggleTheme}
+                title={
+                  theme === "dark"
+                    ? "The staff screens are dark on this device. Tap for light."
+                    : "Make the staff screens dark on this device."
+                }
+                className={headerBtnCls}
+              >
+                {theme === "dark" ? "Light mode" : "Dark mode"}
+              </button>
+            )}
+            <button onClick={handleSignOut} className={headerBtnCls}>
               Sign out
             </button>
           </div>
         </div>
         {role === "admin" && (
           <nav aria-label="Admin screens" className="border-t border-neutral-100">
-            <ul className="mx-auto flex max-w-5xl flex-wrap gap-x-5 gap-y-1 px-4 py-2">
+            <ul className="mx-auto flex max-w-6xl flex-wrap gap-x-6 gap-y-1 px-4 py-2.5 sm:px-6 lg:px-8">
               {ADMIN_SCREENS.map((s) => {
                 const here = pathname === s.to || pathname.startsWith(`${s.to}/`);
                 return (
@@ -71,7 +86,7 @@ export default function PortalShell({
                     <Link
                       to={s.to}
                       aria-current={here ? "page" : undefined}
-                      className={`text-[0.65rem] font-bold uppercase tracking-widest no-underline transition-colors ${
+                      className={`text-xs font-bold uppercase tracking-widest no-underline transition-colors ${
                         here
                           ? "border-b-2 border-neutral-900 pb-0.5 text-neutral-900"
                           : "text-neutral-500 hover:text-neutral-900"
@@ -86,11 +101,11 @@ export default function PortalShell({
           </nav>
         )}
       </header>
-      <main className="mx-auto max-w-5xl px-4 py-8">
-        <p className="mb-1 text-[0.6rem] font-bold uppercase tracking-[0.15em] text-neutral-400">
+      <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6 sm:py-10 lg:px-8">
+        <p className="mb-1.5 text-xs font-bold uppercase tracking-[0.15em] text-neutral-500">
           {kicker}
         </p>
-        <h1 className="mb-6 text-2xl font-light tracking-tighter text-neutral-900">
+        <h1 className="mb-7 text-3xl font-light tracking-tight text-neutral-900">
           {title}
         </h1>
         {roleError && (
@@ -113,8 +128,8 @@ export function Card({
   children: ReactNode;
 }) {
   return (
-    <section className="mb-6 border border-neutral-200 bg-white p-5">
-      <h2 className="mb-4 text-[0.65rem] font-bold uppercase tracking-[0.15em] text-neutral-500">
+    <section className={cardCls}>
+      <h2 className={cardTitleCls}>
         {title}
       </h2>
       {children}
@@ -123,16 +138,30 @@ export function Card({
 }
 
 export function Empty({ text }: { text: string }) {
-  return <p className="py-4 text-center text-xs text-neutral-400">{text}</p>;
+  return <p className="py-6 text-center text-sm text-neutral-500">{text}</p>;
 }
 
+/** A card: the white box every staff screen is built from. */
+export const cardCls = "mb-6 rounded-lg border border-neutral-200 bg-white p-5 shadow-sm sm:p-6";
+
+export const cardTitleCls = "mb-4 text-xs font-bold uppercase tracking-[0.14em] text-neutral-600";
+
+const headerBtnCls =
+  "cursor-pointer rounded border border-neutral-300 px-3 py-1.5 text-[0.7rem] font-bold uppercase tracking-widest text-neutral-700 transition-colors hover:border-neutral-900 hover:text-neutral-900";
+
 export const portalErrorCls =
-  "mb-6 border border-red-200 bg-red-50 px-3 py-2.5 text-xs leading-relaxed text-red-700";
+  "mb-6 rounded border border-red-200 bg-red-50 px-3.5 py-3 text-sm leading-relaxed text-red-700";
 
 export const thCls =
-  "border-b border-neutral-200 px-2 py-2 text-left text-[0.6rem] font-bold uppercase tracking-widest text-neutral-400";
+  "border-b border-neutral-300 px-3 py-2.5 text-left text-[0.7rem] font-bold uppercase tracking-widest text-neutral-500";
 
-export const tdCls = "border-b border-neutral-100 px-2 py-2 text-xs text-neutral-700";
+export const tdCls = "border-b border-neutral-100 px-3 py-3 text-sm text-neutral-800";
 
 export const smallBtnCls =
-  "cursor-pointer border border-neutral-300 px-2 py-1 text-[0.6rem] font-bold uppercase tracking-widest text-neutral-600 transition-colors hover:border-neutral-900 hover:text-neutral-900 disabled:cursor-not-allowed disabled:opacity-50";
+  "cursor-pointer rounded border border-neutral-300 px-2.5 py-1.5 text-[0.7rem] font-bold uppercase tracking-widest text-neutral-700 transition-colors hover:border-neutral-900 hover:text-neutral-900 disabled:cursor-not-allowed disabled:opacity-50";
+
+/** A text field, select or date field on a staff screen. */
+export const fieldCls =
+  "block w-full rounded border border-neutral-300 bg-white px-3 py-2 text-sm font-normal normal-case tracking-normal text-neutral-900 outline-none transition-colors placeholder:text-neutral-400 focus:border-neutral-900";
+
+export const fieldLabelCls = "block text-[0.7rem] font-bold uppercase tracking-widest text-neutral-600";

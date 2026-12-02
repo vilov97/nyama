@@ -187,21 +187,21 @@ export default function KitchenApp() {
           <button
             key={t.key}
             onClick={() => setTab(t.key)}
-            className={`cursor-pointer border px-3 py-1.5 text-[0.6rem] font-bold uppercase tracking-widest transition-colors ${
+            className={`cursor-pointer border px-3 py-1.5 text-[0.7rem] font-bold uppercase tracking-widest transition-colors ${
               tab === t.key
                 ? "border-neutral-900 bg-neutral-900 text-white"
                 : "border-neutral-300 text-neutral-600 hover:border-neutral-900"
             }`}
           >
             {t.label}
-            <span className={`ml-1.5 font-mono ${tab === t.key ? "text-[#ffe500]" : "text-neutral-400"}`}>
+            <span className={`ml-1.5 font-mono ${tab === t.key ? "text-[#ffe500]" : "text-neutral-500"}`}>
               {groups[t.key].length}
             </span>
           </button>
         ))}
         <button
           onClick={() => void load()}
-          className="ml-auto cursor-pointer text-[0.6rem] font-bold uppercase tracking-widest text-neutral-500 hover:text-neutral-900"
+          className="ml-auto cursor-pointer text-[0.7rem] font-bold uppercase tracking-widest text-neutral-500 hover:text-neutral-900"
         >
           Refresh
         </button>
@@ -212,7 +212,7 @@ export default function KitchenApp() {
       </div>
 
       {loading ? (
-        <p className="py-10 text-center text-xs uppercase tracking-widest text-neutral-400">Loading…</p>
+        <p className="py-10 text-center text-xs uppercase tracking-widest text-neutral-500">Loading…</p>
       ) : shown.length === 0 ? (
         <div className="border border-neutral-200 bg-white px-4 py-10 text-center">
           <p className="text-sm text-neutral-500">
@@ -237,10 +237,10 @@ export default function KitchenApp() {
               >
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div className="min-w-0">
-                    <p className="flex flex-wrap items-center gap-2 font-mono text-[0.65rem] text-neutral-400">
+                    <p className="flex flex-wrap items-center gap-2 font-mono text-xs text-neutral-500">
                       <span>#{o.order_id.slice(0, 6)}</span>
                       <span
-                        className={`px-1.5 py-0.5 font-sans text-[0.55rem] font-bold uppercase tracking-widest ${
+                        className={`px-1.5 py-0.5 font-sans text-[0.7rem] font-bold uppercase tracking-widest ${
                           o.fulfilment === "pickup"
                             ? "bg-[#ffe500] text-neutral-900"
                             : "bg-neutral-100 text-neutral-600"
@@ -269,7 +269,7 @@ export default function KitchenApp() {
 
                 {o.returned_reason && (
                   <p role="note" className="mt-3 border border-amber-300 bg-amber-50 px-2.5 py-2 text-xs text-amber-900">
-                    <span className="block text-[0.6rem] font-bold uppercase tracking-wider text-amber-700">
+                    <span className="block text-[0.7rem] font-bold uppercase tracking-wider text-amber-700">
                       From the manager{o.returned_at ? ` · ${shopTime(o.returned_at)}` : ""}
                     </span>
                     <span className="font-semibold">{o.returned_reason}</span>
@@ -287,7 +287,7 @@ export default function KitchenApp() {
                         <span className="font-mono text-[0.75rem] font-bold text-neutral-900">{it.qty}×</span>
                         <span className="font-medium">{it.name}</span>
                         {it.unit && it.unit !== "each" && (
-                          <span className="text-[0.65rem] uppercase tracking-wider text-neutral-400">{it.unit}</span>
+                          <span className="text-xs uppercase tracking-wider text-neutral-500">{it.unit}</span>
                         )}
                         {it.note && <span className="text-[0.7rem] italic text-neutral-500">{it.note}</span>}
                       </li>
@@ -297,7 +297,7 @@ export default function KitchenApp() {
 
                 {o.kitchen_note && (
                   <p className="mt-3 border-l-2 border-[#ffe500] pl-2 text-xs text-neutral-800">
-                    <span className="text-[0.6rem] font-bold uppercase tracking-wider text-neutral-400">
+                    <span className="text-[0.7rem] font-bold uppercase tracking-wider text-neutral-500">
                       Customer asks{" "}
                     </span>
                     {o.kitchen_note}
@@ -332,7 +332,7 @@ export default function KitchenApp() {
         </div>
       )}
 
-      <p className="mt-6 text-[0.65rem] leading-relaxed text-neutral-400">
+      <p className="mt-6 text-xs leading-relaxed text-neutral-500">
         This screen shows only what to cook and when. Prices, customer phone numbers and delivery
         addresses are not shown to the kitchen, and are blocked by the database as well.
       </p>

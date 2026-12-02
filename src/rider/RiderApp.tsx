@@ -32,10 +32,10 @@ const STAGE_CLS: Record<StageTone, string> = {
   wait: "bg-neutral-100 text-neutral-700",
   go: "bg-green-100 text-green-800",
   moving: "bg-neutral-900 text-[#ffe500]",
-  later: "bg-neutral-100 text-neutral-500",
+  later: "bg-neutral-100 text-neutral-600",
 };
 
-const factLabelCls = "text-[0.6rem] font-bold uppercase tracking-[0.15em] text-neutral-400";
+const factLabelCls = "text-[0.7rem] font-bold uppercase tracking-[0.15em] text-neutral-500";
 
 /**
  * Rider portal (audit P-11/12): assigned ACTIVE runs only. RLS hides every
@@ -182,7 +182,7 @@ export default function RiderApp() {
     <PortalShell kicker="Rider · Field interface" title="My runs">
       {error && <div className={portalErrorCls}>{error}</div>}
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-        <p className="text-[0.65rem] text-neutral-500">Checks for new deliveries by itself.</p>
+        <p className="text-xs text-neutral-500">Checks for new deliveries by itself.</p>
         <SoundToggle />
       </div>
       {freshHere.length > 0 && (
@@ -197,7 +197,7 @@ export default function RiderApp() {
         </div>
       )}
       {loading ? (
-        <p className="py-8 text-center text-xs uppercase tracking-widest text-neutral-400">
+        <p className="py-8 text-center text-xs uppercase tracking-widest text-neutral-500">
           Loading…
         </p>
       ) : (
@@ -240,18 +240,18 @@ export default function RiderApp() {
                             <p className="text-sm font-bold text-neutral-900">
                               {name}
                               {isNew && (
-                                <span className="ml-2 bg-[#ffe500] px-1.5 py-0.5 text-[0.55rem] font-bold uppercase tracking-widest text-neutral-900">
+                                <span className="ml-2 bg-[#ffe500] px-1.5 py-0.5 text-[0.7rem] font-bold uppercase tracking-widest text-neutral-900">
                                   New
                                 </span>
                               )}
                             </p>
-                            <p className="mt-0.5 font-mono text-[0.65rem] text-neutral-400">
+                            <p className="mt-0.5 font-mono text-xs text-neutral-500">
                               Order #{r.order_id.slice(0, 6)}
                             </p>
                           </div>
                         </div>
                         <p
-                          className={`px-2 py-0.5 text-[0.6rem] font-bold uppercase tracking-widest ${STAGE_CLS[stage.tone]}`}
+                          className={`px-2 py-0.5 text-[0.7rem] font-bold uppercase tracking-widest ${STAGE_CLS[stage.tone]}`}
                         >
                           {stage.label}
                         </p>
@@ -347,7 +347,7 @@ export default function RiderApp() {
                               setMapFor(mapOpen ? null : r.delivery_id);
                               setFresh((f) => f.filter((x) => x !== r.delivery_id));
                             }}
-                            className="w-full cursor-pointer border border-neutral-900 bg-white px-3 py-2.5 text-[0.65rem] font-bold uppercase tracking-widest text-neutral-900 transition-colors hover:bg-neutral-900 hover:text-white"
+                            className="w-full cursor-pointer border border-neutral-900 bg-white px-3 py-2.5 text-xs font-bold uppercase tracking-widest text-neutral-900 transition-colors hover:bg-neutral-900 hover:text-white"
                           >
                             {mapOpen ? "Hide map" : "Show map"}
                           </button>
@@ -358,7 +358,7 @@ export default function RiderApp() {
                           )}
                         </>
                       ) : (
-                        <p className="text-[0.65rem] font-bold uppercase leading-relaxed tracking-wider text-red-600">
+                        <p className="text-xs font-bold uppercase leading-relaxed tracking-wider text-red-600">
                           No pin on this order.{" "}
                           <span className="font-normal normal-case tracking-normal text-neutral-600">
                             {r.drop_address ? "Use the address above" : "There is no address either"}
@@ -373,7 +373,7 @@ export default function RiderApp() {
             </ul>
           )}
           {runs.length > 0 && (
-            <p className="pt-4 text-[0.65rem] leading-relaxed text-neutral-400">
+            <p className="pt-4 text-xs leading-relaxed text-neutral-500">
               The numbers match the pins on the map. Navigate opens the pin in your maps app.
               Delivered runs disappear from this list automatically, and a run is only yours
               while you hold it.

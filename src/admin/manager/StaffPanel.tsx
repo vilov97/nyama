@@ -205,7 +205,7 @@ export default function StaffPanel({
   const visible = showOff ? staff : active;
   const fieldError = (field: StaffField) =>
     problem?.field === field ? (
-      <p className="mt-1 text-[0.65rem] font-semibold text-red-600">{problem.message}</p>
+      <p className="mt-1 text-xs font-semibold text-red-600">{problem.message}</p>
     ) : null;
 
   return (
@@ -344,7 +344,7 @@ export default function StaffPanel({
               <button type="submit" disabled={saving} className={primarySmallBtnCls}>
                 {saving ? "Registering…" : "Register"}
               </button>
-              <p className="max-w-md text-[0.65rem] leading-relaxed text-neutral-500">
+              <p className="max-w-md text-xs leading-relaxed text-neutral-500">
                 You get a one-time password to hand over. If this person already signed up as a
                 customer with the same email, that account becomes their staff account.
               </p>
@@ -383,7 +383,7 @@ export default function StaffPanel({
                           <td className={tdCls}>
                             {s.full_name || "—"}
                             {s.role === "rider" && (
-                              <span className="block text-[0.6rem] text-neutral-400">
+                              <span className="block text-[0.7rem] text-neutral-500">
                                 up to {s.max_stops} stops
                               </span>
                             )}
@@ -416,7 +416,7 @@ export default function StaffPanel({
                                 )}
                               </div>
                             ) : (
-                              <span className="text-[0.6rem] text-neutral-400">Admin only</span>
+                              <span className="text-[0.7rem] text-neutral-500">Admin only</span>
                             )}
                           </td>
                         </tr>

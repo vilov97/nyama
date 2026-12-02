@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { getSupabase, type AppRole } from "../lib/supabase";
 import PortalShell, {
+  fieldCls,
+  fieldLabelCls,
   Card,
   Empty,
   portalErrorCls,
@@ -23,6 +25,24 @@ type Profile = {
   created_at: string;
 };
 
+/**
+ * The users whose name, phone, role or status holds every word typed.
+ * "kitchen off" finds kitchen staff who are switched off.
+ */
+export function findUsers<T extends { full_name: string | null; phone: string | null; role: AppRole; is_active: boolean }>(
+  users: readonly T[],
+  query: string
+): T[] {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return [...users];
+  return users.filter((u) => {
+    const text = [u.full_name ?? "", u.phone ?? "", ROLE_LABEL[u.role] ?? u.role, u.is_active ? "active" : "switched off"]
+      .join(" ")
+      .toLowerCase();
+    return words.every((w) => text.includes(w));
+  });
+}
+
 const ROLES: AppRole[] = ["customer", "rider", "kitchen", "assistant_manager", "manager", "admin"];
 
 /**
@@ -37,6 +57,8 @@ export default function AdminApp() {
   const [profiles, setProfiles] = useState<Profile[]>([]);
   /** Counts the changes made on this page, so the audit trail below shows each one at once. */
   const [changes, setChanges] = useState(0);
+  /** What is typed in the search box over the user list. */
+  const [find, setFind] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<string | null>(null);
@@ -94,13 +116,15 @@ export default function AdminApp() {
     }
   };
 
+  const shownProfiles = findUsers(profiles, find);
+
   return (
     <PortalShell kicker="Admin · Control room" title="The shop today">
       {/* Loads by itself: a problem with the user list below must not hide it, nor the other way round. */}
       <AdminOverview />
       {error && <div className={portalErrorCls}>{error}</div>}
       {loading ? (
-        <p className="py-8 text-center text-xs uppercase tracking-widest text-neutral-400">
+        <p className="py-8 text-center text-sm uppercase tracking-widest text-neutral-500">
           Loading…
         </p>
       ) : (
@@ -118,6 +142,28 @@ export default function AdminApp() {
             {profiles.length === 0 ? (
               <Empty text="No users yet." />
             ) : (
+              <>
+              <div className="mb-4 flex flex-wrap items-end gap-x-4 gap-y-2">
+                <label className={`${fieldLabelCls} min-w-0 flex-1 basis-56`}>
+                  Search users
+                  <input
+                    type="search"
+                    value={find}
+                    onChange={(e) => setFind(e.target.value)}
+                    placeholder="Name, phone or role"
+                    autoComplete="off"
+                    className={`${fieldCls} mt-1.5`}
+                  />
+                </label>
+                <p role="status" className="pb-2 text-sm font-semibold tabular-nums text-neutral-800">
+                  {find.trim() === ""
+                    ? `${profiles.length} ${profiles.length === 1 ? "user" : "users"}`
+                    : `${shownProfiles.length} of ${profiles.length} users`}
+                </p>
+              </div>
+              {shownProfiles.length === 0 ? (
+                <Empty text={`No user matches “${find.trim()}”.`} />
+              ) : (
               <div className="overflow-x-auto">
                 <table className="w-full border-collapse">
                   <thead>
@@ -130,28 +176,28 @@ export default function AdminApp() {
                     </tr>
                   </thead>
                   <tbody>
-                    {profiles.map((p) => (
+                    {shownProfiles.map((p) => (
                       <tr key={p.id}>
                         <td className={tdCls}>
-                          {p.full_name || "—"}
-                          <span className="block font-mono text-[0.6rem] text-neutral-400">
-                            {p.id.slice(0, 8)}…
-                          </span>
+                          <span className="font-semibold text-neutral-900">{p.full_name || "No name"}</span>
+
                         </td>
-                        <td className={tdCls}>{p.phone || "—"}</td>
+                        <td className={`${tdCls} tabular-nums`}>{p.phone || "—"}</td>
                         <td className={tdCls}>
                           <select
                             disabled={busy === p.id}
                             value={p.role}
                             onChange={(e) => void setRole(p.id, e.target.value as AppRole)}
-                            className="border border-neutral-300 bg-white px-1 py-1 text-xs"
+                            className="rounded border border-neutral-300 bg-white px-2 py-1.5 text-sm text-neutral-900"
                           >
                             {ROLES.map((r) => (
                               <option key={r} value={r}>{ROLE_LABEL[r]}</option>
                             ))}
                           </select>
                         </td>
-                        <td className={tdCls}>{p.is_active ? "Active" : "Switched off"}</td>
+                        <td className={tdCls}>
+                          {p.is_active ? "Active" : <span className="font-semibold text-red-700">Switched off</span>}
+                        </td>
                         <td className={tdCls}>
                           <button
                             disabled={busy === p.id}
@@ -166,8 +212,10 @@ export default function AdminApp() {
                   </tbody>
                 </table>
               </div>
+              )}
+              </>
             )}
-            <p className="pt-3 text-[0.65rem] leading-relaxed text-neutral-400">
+            <p className="pt-4 text-sm leading-relaxed text-neutral-600">
               Every change is logged in the audit trail below. Changing a role or switching an
               account off signs that person out; a new role applies from their
               next sign-in. New staff are added with the form above.

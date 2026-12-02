@@ -15,3 +15,136 @@ html {
   background-color: #ffe500;
   color: #111;
 }
+
+/*
+ * Dark staff screens (src/lib/theme.ts sets <html data-theme="dark">).
+ *
+ * Every screen is built from the same colour names (neutral-50 … neutral-900,
+ * white, and red, amber and green for warnings), so dark mode gives those
+ * names other values instead of restyling each screen: the greys are turned
+ * upside down, and the warning colours become dark tints with light text.
+ * A black button with white text becomes a light button with dark text.
+ */
+html[data-theme="dark"] {
+  color-scheme: dark;
+  background-color: #0b0b0c;
+
+  --color-white: #18181a;
+  --color-neutral-50: #0b0b0c;
+  --color-neutral-100: #222225;
+  --color-neutral-200: #2f2f33;
+  --color-neutral-300: #47474d;
+  --color-neutral-400: #8e8e96;
+  --color-neutral-500: #a6a6ad;
+  --color-neutral-600: #c0c0c6;
+  --color-neutral-700: #d6d6da;
+  --color-neutral-800: #e6e6e9;
+  --color-neutral-900: #f4f4f5;
+  --color-neutral-950: #fafafa;
+
+  --color-red-50: #2a1114;
+  --color-red-100: #3a1519;
+  --color-red-200: #5e2025;
+  --color-red-300: #8a2c33;
+  --color-red-400: #f87171;
+  --color-red-500: #f87171;
+  --color-red-600: #fb7c7c;
+  --color-red-700: #fca5a5;
+  --color-red-800: #fecaca;
+  --color-red-900: #fee2e2;
+
+  --color-amber-50: #2a1f07;
+  --color-amber-100: #382a0a;
+  --color-amber-200: #5c4410;
+  --color-amber-300: #7d5d15;
+  --color-amber-400: #fbbf24;
+  --color-amber-500: #fbbf24;
+  --color-amber-600: #fbbf24;
+  --color-amber-700: #fcd34d;
+  --color-amber-800: #fde68a;
+  --color-amber-900: #fef3c7;
+
+  --color-green-50: #0e2416;
+  --color-green-100: #14321f;
+  --color-green-200: #1f4d2f;
+  --color-green-300: #2c6b42;
+  --color-green-500: #4ade80;
+  --color-green-600: #4ade80;
+  --color-green-700: #86efac;
+  --color-green-800: #bbf7d0;
+  --color-green-900: #dcfce7;
+  --color-green-950: #f0fdf4;
+}
+
+/* Yellow text sits on black bars and buttons. Those turn light in dark mode, so the text turns dark. */
+html[data-theme="dark"] .text-\[\#ffe500\],
+html[data-theme="dark"] .hover\:text-\[\#ffe500\]:hover {
+  color: #18181a;
+}
+
+/* The pale yellow highlight becomes a dark yellow tint. */
+html[data-theme="dark"] .bg-\[\#fffdf0\] {
+  background-color: #2b2707;
+}
+
+/*
+ * Things that stay light in dark mode: anything on the brand yellow, and the
+ * map with its pins and pop-ups. Inside them the colour names keep their
+ * usual values, so dark text stays dark.
+ */
+html[data-theme="dark"] .bg-\[\#ffe500\],
+html[data-theme="dark"] .hover\:bg-\[\#ffe500\]:hover,
+html[data-theme="dark"] .leaflet-container {
+  color-scheme: light;
+
+  --color-white: #fff;
+  --color-neutral-50: #fafafa;
+  --color-neutral-100: #f5f5f5;
+  --color-neutral-200: #e5e5e5;
+  --color-neutral-300: #d4d4d4;
+  --color-neutral-400: #a3a3a3;
+  --color-neutral-500: #737373;
+  --color-neutral-600: #525252;
+  --color-neutral-700: #404040;
+  --color-neutral-800: #262626;
+  --color-neutral-900: #171717;
+  --color-neutral-950: #0a0a0a;
+
+  --color-red-50: #fef2f2;
+  --color-red-100: #fee2e2;
+  --color-red-200: #fecaca;
+  --color-red-300: #fca5a5;
+  --color-red-400: #f87171;
+  --color-red-500: #ef4444;
+  --color-red-600: #dc2626;
+  --color-red-700: #b91c1c;
+  --color-red-800: #991b1b;
+  --color-red-900: #7f1d1d;
+
+  --color-amber-50: #fffbeb;
+  --color-amber-100: #fef3c7;
+  --color-amber-200: #fde68a;
+  --color-amber-300: #fcd34d;
+  --color-amber-400: #fbbf24;
+  --color-amber-500: #f59e0b;
+  --color-amber-600: #d97706;
+  --color-amber-700: #b45309;
+  --color-amber-800: #92400e;
+  --color-amber-900: #78350f;
+
+  --color-green-50: #f0fdf4;
+  --color-green-100: #dcfce7;
+  --color-green-200: #bbf7d0;
+  --color-green-300: #86efac;
+  --color-green-500: #22c55e;
+  --color-green-600: #16a34a;
+  --color-green-700: #15803d;
+  --color-green-800: #166534;
+  --color-green-900: #14532d;
+  --color-green-950: #052e16;
+}
+
+/* Yellow text inside those keeps its colour. */
+html[data-theme="dark"] .leaflet-container .text-\[\#ffe500\] {
+  color: #ffe500;
+}

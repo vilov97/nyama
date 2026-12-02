@@ -67,7 +67,7 @@ const REASON_LABEL: Record<Move["reason"], string> = {
 };
 
 const STATE_BADGE: Record<StockState, { text: string; cls: string }> = {
-  untracked: { text: "No stock take yet", cls: "bg-neutral-100 text-neutral-500" },
+  untracked: { text: "No stock take yet", cls: "bg-neutral-100 text-neutral-600" },
   out: { text: "Out of stock", cls: "bg-red-100 text-red-800" },
   low: { text: "Reorder", cls: "bg-amber-100 text-amber-800" },
   ok: { text: "In stock", cls: "bg-green-100 text-green-800" },
@@ -114,11 +114,11 @@ function QtyInput({
         placeholder={placeholder}
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        className="w-full min-w-0 bg-transparent px-2.5 py-2 text-sm text-neutral-900 outline-none placeholder:text-neutral-300"
+        className="w-full min-w-0 bg-transparent px-2.5 py-2 text-sm text-neutral-900 outline-none placeholder:text-neutral-500"
       />
       <span
         aria-hidden
-        className="flex shrink-0 items-center border-l border-neutral-200 bg-neutral-50 px-2 text-[0.65rem] font-bold uppercase tracking-wider text-neutral-500"
+        className="flex shrink-0 items-center border-l border-neutral-200 bg-neutral-50 px-2 text-xs font-bold uppercase tracking-wider text-neutral-500"
       >
         {unit}
       </span>
@@ -388,7 +388,7 @@ export default function InventoryPanel({ canSetPrice = false }: { canSetPrice?: 
 
   if (loading) {
     return (
-      <p className="py-8 text-center text-xs uppercase tracking-widest text-neutral-400">Loading…</p>
+      <p className="py-8 text-center text-xs uppercase tracking-widest text-neutral-500">Loading…</p>
     );
   }
 
@@ -424,15 +424,15 @@ export default function InventoryPanel({ canSetPrice = false }: { canSetPrice?: 
           <div key={t.label} className="border border-neutral-200 bg-white p-4 text-center">
             <p
               className={`text-xl font-bold tracking-tighter ${
-                t.warn ? "text-red-600" : t.value === "—" ? "text-neutral-300" : "text-neutral-900"
+                t.warn ? "text-red-600" : t.value === "—" ? "text-neutral-500" : "text-neutral-900"
               }`}
             >
               {t.value}
             </p>
-            <p className="text-[0.6rem] font-semibold uppercase tracking-[0.15em] text-neutral-400">
+            <p className="text-[0.7rem] font-semibold uppercase tracking-[0.15em] text-neutral-500">
               {t.label}
             </p>
-            {t.caption && <p className="mt-1 text-[0.65rem] text-neutral-500">{t.caption}</p>}
+            {t.caption && <p className="mt-1 text-xs text-neutral-500">{t.caption}</p>}
           </div>
         ))}
       </div>
@@ -452,7 +452,7 @@ export default function InventoryPanel({ canSetPrice = false }: { canSetPrice?: 
                 className={`${fieldCls} max-w-[220px] flex-1`}
               />
               {counting ? (
-                <span className="ml-auto bg-neutral-900 px-2 py-1 text-[0.6rem] font-bold uppercase tracking-widest text-[#ffe500]">
+                <span className="ml-auto bg-neutral-900 px-2 py-1 text-[0.7rem] font-bold uppercase tracking-widest text-[#ffe500]">
                   Stock take in progress
                 </span>
               ) : (
@@ -472,14 +472,14 @@ export default function InventoryPanel({ canSetPrice = false }: { canSetPrice?: 
                     type="button"
                     aria-pressed={on}
                     onClick={() => setFilter(f.id)}
-                    className={`cursor-pointer border px-2.5 py-1 text-[0.65rem] font-bold uppercase tracking-wider transition-colors ${
+                    className={`cursor-pointer border px-2.5 py-1 text-xs font-bold uppercase tracking-wider transition-colors ${
                       on
                         ? "border-neutral-900 bg-neutral-900 text-white"
                         : "border-neutral-300 bg-white text-neutral-600 hover:border-neutral-900 hover:text-neutral-900"
                     }`}
                   >
                     {f.label}{" "}
-                    <span className={`tabular-nums ${on ? "text-[#ffe500]" : alarm ? "text-red-600" : "text-neutral-400"}`}>
+                    <span className={`tabular-nums ${on ? "text-[#ffe500]" : alarm ? "text-red-600" : "text-neutral-500"}`}>
                       {pills[f.id]}
                     </span>
                   </button>
@@ -546,7 +546,7 @@ export default function InventoryPanel({ canSetPrice = false }: { canSetPrice?: 
                           <tr>
                             <td className={tdCls}>
                               <span className="font-bold text-neutral-900">{m.name}</span>
-                              <span className="block text-[0.6rem] text-neutral-400">
+                              <span className="block text-[0.7rem] text-neutral-500">
                                 Sells at {ksh(m.price_ksh)} per {m.unit}
                               </span>
                             </td>
@@ -555,22 +555,22 @@ export default function InventoryPanel({ canSetPrice = false }: { canSetPrice?: 
                                 {tracked && level ? (
                                   <span className="font-mono text-sm text-neutral-900">{qtyUnit(level.qty, m.unit)}</span>
                                 ) : (
-                                  <span className="text-neutral-400">—</span>
+                                  <span className="text-neutral-500">—</span>
                                 )}
                                 <span
-                                  className={`ml-2 inline-block px-1.5 py-0.5 text-[0.55rem] font-bold uppercase tracking-wider ${badge.cls}`}
+                                  className={`ml-2 inline-block px-1.5 py-0.5 text-[0.7rem] font-bold uppercase tracking-wider ${badge.cls}`}
                                 >
                                   {badge.text}
                                 </span>
                               </span>
                               {tracked && level && level.qty > 0 && (
-                                <span className="block text-[0.6rem] text-neutral-500">
+                                <span className="block text-[0.7rem] text-neutral-500">
                                   Worth {ksh(level.qty * m.price_ksh)}
                                 </span>
                               )}
-                              {touched && <span className="block text-[0.6rem] text-neutral-500">{touched}</span>}
+                              {touched && <span className="block text-[0.7rem] text-neutral-500">{touched}</span>}
                               {impact && (
-                                <span className={`block text-[0.6rem] ${TONE_CLS[impact.tone]}`}>{impact.text}</span>
+                                <span className={`block text-[0.7rem] ${TONE_CLS[impact.tone]}`}>{impact.text}</span>
                               )}
                             </td>
                             <td className={`${tdCls} hidden whitespace-nowrap font-mono md:table-cell`}>
@@ -578,8 +578,8 @@ export default function InventoryPanel({ canSetPrice = false }: { canSetPrice?: 
                             </td>
                             <td className={tdCls}>
                               <span
-                                className={`mr-2 whitespace-nowrap text-[0.65rem] font-bold uppercase tracking-wider ${
-                                  m.is_available ? "text-green-700" : "text-neutral-400"
+                                className={`mr-2 whitespace-nowrap text-xs font-bold uppercase tracking-wider ${
+                                  m.is_available ? "text-green-700" : "text-neutral-500"
                                 }`}
                               >
                                 {m.is_available ? "On sale" : "Off the menu"}
@@ -663,7 +663,7 @@ export default function InventoryPanel({ canSetPrice = false }: { canSetPrice?: 
                                   )}
                                 </div>
                                 {nothingToWaste && (
-                                  <p className="mt-1.5 text-[0.65rem] text-neutral-500">
+                                  <p className="mt-1.5 text-xs text-neutral-500">
                                     Wastage is off because there is no {m.unit} on record to write off.
                                     Record a stock take or stock in first.
                                   </p>
@@ -694,7 +694,7 @@ export default function InventoryPanel({ canSetPrice = false }: { canSetPrice?: 
                                   className="border-2 border-neutral-900 bg-[#fffdf0] p-4"
                                   aria-label={`${KIND_TITLE[edit.kind]}: ${m.name}`}
                                 >
-                                  <p className="text-[0.6rem] font-bold uppercase tracking-[0.15em] text-neutral-500">
+                                  <p className="text-[0.7rem] font-bold uppercase tracking-[0.15em] text-neutral-500">
                                     {KIND_TITLE[edit.kind]}
                                   </p>
                                   <p className="text-sm font-bold text-neutral-900">{m.name}</p>
@@ -798,7 +798,7 @@ export default function InventoryPanel({ canSetPrice = false }: { canSetPrice?: 
                   </button>
                 </div>
                 {narrowed && entered.some((m) => !shown.includes(m)) && (
-                  <p className="mt-2 text-[0.65rem] text-neutral-500">
+                  <p className="mt-2 text-xs text-neutral-500">
                     Some counts you typed are for items hidden by the search or filter. They will be saved too.
                   </p>
                 )}
@@ -806,7 +806,7 @@ export default function InventoryPanel({ canSetPrice = false }: { canSetPrice?: 
             )}
           </>
         )}
-        <p className="pt-3 text-[0.65rem] leading-relaxed text-neutral-400">
+        <p className="pt-3 text-xs leading-relaxed text-neutral-500">
           Every quantity is in the unit the item is sold in (kg or pc), shown beside each number. An
           item&apos;s stock record starts with its first stock in or stock take; after that every sale
           takes stock off by itself and a cancelled order puts it back as a sales return. Stock value

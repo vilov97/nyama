@@ -11,10 +11,10 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
  */
 type Row = Record<string, unknown>;
 
-const ADMIN = { id: "1bd3d015-9838-4d77-9cbe-faf17c2f97d0", name: "Nyama Admin", role: "admin", email: "owner@example.com" };
-const MANAGER = { id: "66fd3090-95e1-4454-bee4-d7b9afd4235d", name: "Demo Manager", role: "manager", email: "demo-manager@kwamaiko.test" };
-const STEVE = "8f9709e2-e7d1-4793-885f-407922edb944";
-const GONE = "3ac5b213-2e65-49ab-b7bc-54cf2d20a578";
+const ADMIN = { id: "aaaaaaaa-0000-4000-8000-000000000001", name: "Nyama Admin", role: "admin", email: "owner@example.com" };
+const MANAGER = { id: "aaaaaaaa-0000-4000-8000-000000000002", name: "Demo Manager", role: "manager", email: "demo-manager@kwamaiko.test" };
+const TOM = "aaaaaaaa-0000-4000-8000-000000000003";
+const GONE = "aaaaaaaa-0000-4000-8000-000000000004";
 
 const base = { rider_name: null, staff_name: null, subject_role: null, subject_gone: false };
 
@@ -44,19 +44,19 @@ const ROWS: Row[] = [
   },
   {
     ...base, id: 64, at: "2026-11-30T13:22:46Z", actor: MANAGER, action: "staff.register", object_type: "profiles",
-    object_id: STEVE, subject: "Mbeche Steve", subject_role: "assistant_manager",
-    details: { role: "assistant_manager", email: "usmbeche@gmail.com" },
+    object_id: TOM, subject: "Baraka Tom", subject_role: "assistant_manager",
+    details: { role: "assistant_manager", email: "baraka@example.test" },
   },
   {
     ...base, id: 63, at: "2026-11-30T13:22:46Z", actor: MANAGER, action: "profile.privilege_change", object_type: "profiles",
-    object_id: STEVE, subject: "Mbeche Steve", subject_role: "assistant_manager",
+    object_id: TOM, subject: "Baraka Tom", subject_role: "assistant_manager",
     details: { source: "system", new_role: "assistant_manager", old_role: "customer", new_active: true, old_active: true },
   },
 ];
 
 const PEOPLE = [
   { id: MANAGER.id, name: "Demo Manager", role: "manager", gone: false },
-  { id: STEVE, name: "Mbeche Steve", role: "assistant_manager", gone: false },
+  { id: TOM, name: "Baraka Tom", role: "assistant_manager", gone: false },
   { id: ADMIN.id, name: "Nyama Admin", role: "admin", gone: false },
   { id: GONE, name: "demo-admin@kwamaiko.test", role: null, gone: true },
 ];
@@ -129,6 +129,13 @@ const trail = () => screen.getByRole("region", { name: "Audit trail" });
 const entries = () => within(trail()).getAllByRole("listitem").filter((li) => li.querySelector("time"));
 const texts = () => entries().map((li) => li.querySelector("p + p")!.textContent);
 const loaded = () => waitFor(() => expect(screen.getByRole("status").textContent).not.toBe("Loading…"));
+/** Each day heading as [label, entries under it]. */
+const dayHeads = () =>
+  within(trail()).getAllByRole("heading", { level: 3 }).map((h) => `${h.children[0]!.textContent} ${h.children[1]!.textContent}`);
+const search = (words: string) => {
+  fireEvent.change(screen.getByRole("searchbox", { name: "Search the audit trail" }), { target: { value: words } });
+  fireEvent.click(screen.getByRole("button", { name: "Search" }));
+};
 const lastAsk = () => state.asked[state.asked.length - 1]!;
 const choose = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
 
@@ -136,14 +143,14 @@ describe("the audit trail", () => {
   it("says who did what in words, newest first, under the day it happened", async () => {
     render(<AuditTrail />);
     await loaded();
-    expect(within(trail()).getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual(["Today", "Mon 30 Nov"]);
+    expect(dayHeads()).toEqual(["Today 2", "Mon 30 Nov 4"]);
     expect(texts()).toEqual([
       "Edited order #1e746b for Demo Customer.",
       "Changed the delivery fee from KSh 200 to KSh 250.",
       "Removed the staff account of demo-admin@kwamaiko.test (Admin).",
       "Changed the price of Beef Premium from KSh 720 to KSh 900.",
-      "Registered Mbeche Steve as Assistant manager.",
-      "Changed the role of Mbeche Steve from Customer to Assistant manager.",
+      "Registered Baraka Tom as Assistant manager.",
+      "Changed the role of Baraka Tom from Customer to Assistant manager.",
     ]);
     const first = within(entries()[0]!);
     expect(first.getByText("Nyama Admin")).toBeTruthy();
@@ -187,7 +194,7 @@ describe("filters", () => {
     await loaded();
     const person = screen.getByLabelText("Person") as HTMLSelectElement;
     expect([...person.options].map((o) => o.textContent)).toEqual([
-      "Everyone", "Demo Manager · Manager", "Mbeche Steve · Assistant manager", "Nyama Admin · Admin", "demo-admin@kwamaiko.test",
+      "Everyone", "Demo Manager · Manager", "Baraka Tom · Assistant manager", "Nyama Admin · Admin", "demo-admin@kwamaiko.test",
     ]);
     const group = person.querySelector("optgroup")!;
     expect(group.label).toBe("Accounts since removed");
@@ -197,10 +204,10 @@ describe("filters", () => {
   it("filters by person, whether they did it or it was done to them", async () => {
     render(<AuditTrail />);
     await loaded();
-    choose("Person", STEVE);
+    choose("Person", TOM);
     await waitFor(() => expect(texts()).toHaveLength(2));
-    expect(lastAsk().p_person).toBe(STEVE);
-    expect(texts()).toEqual(["Registered Mbeche Steve as Assistant manager.", "Changed the role of Mbeche Steve from Customer to Assistant manager."]);
+    expect(lastAsk().p_person).toBe(TOM);
+    expect(texts()).toEqual(["Registered Baraka Tom as Assistant manager.", "Changed the role of Baraka Tom from Customer to Assistant manager."]);
     expect(screen.getByRole("status").textContent).toBe("2 entries");
   });
 
@@ -223,7 +230,7 @@ describe("filters", () => {
     choose("To day", "2026-11-30");
     await waitFor(() => expect(texts()).toHaveLength(4));
     expect(lastAsk()).toMatchObject({ p_from: "2026-11-30", p_to: "2026-11-30" });
-    expect(within(trail()).getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual(["Mon 30 Nov"]);
+    expect(dayHeads()).toEqual(["Mon 30 Nov 4"]);
   });
 
   it("has shortcuts for today and the last seven days", async () => {
@@ -240,12 +247,12 @@ describe("filters", () => {
   it("combines the filters, and clears them all at once", async () => {
     render(<AuditTrail />);
     await loaded();
-    const clear = screen.getByRole("button", { name: "Clear filters" }) as HTMLButtonElement;
+    const clear = screen.getByRole("button", { name: "Clear all" }) as HTMLButtonElement;
     expect(clear.disabled).toBe(true);
     choose("Person", MANAGER.id);
     choose("Action", "staff.register");
     choose("From day", "2026-11-30");
-    await waitFor(() => expect(texts()).toEqual(["Registered Mbeche Steve as Assistant manager."]));
+    await waitFor(() => expect(texts()).toEqual(["Registered Baraka Tom as Assistant manager."]));
     expect(lastAsk()).toMatchObject({ p_person: MANAGER.id, p_action: "staff.register", p_from: "2026-11-30", p_to: null, p_before: null });
     fireEvent.click(clear);
     await waitFor(() => expect(texts()).toHaveLength(6));
@@ -281,11 +288,140 @@ describe("filters", () => {
   });
 });
 
+/** Makes every request ask for two entries, so paging can be tried on six rows. */
+const twoAtATime = () =>
+  vi.spyOn(auditTrail, "trailArgs").mockImplementation((f, before = null) => ({
+    p_person: f.person || null, p_action: f.action || null, p_from: f.from || null, p_to: f.to || null, p_before: before, p_limit: 2,
+  }));
+
+describe("search", () => {
+  it("finds entries by the words on screen once Search is pressed", async () => {
+    render(<AuditTrail />);
+    await loaded();
+    const box = screen.getByRole("searchbox", { name: "Search the audit trail" });
+    const button = screen.getByRole("button", { name: "Search" }) as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+    fireEvent.change(box, { target: { value: "beef" } });
+    // Typing alone does not search.
+    expect(texts()).toHaveLength(6);
+    expect(button.disabled).toBe(false);
+    fireEvent.click(button);
+    await waitFor(() => expect(texts()).toEqual(["Changed the price of Beef Premium from KSh 720 to KSh 900."]));
+    expect(screen.getByRole("status").textContent).toBe("1 entry found for “beef”.");
+  });
+
+  it("searches when Enter is pressed in the box", async () => {
+    render(<AuditTrail />);
+    await loaded();
+    const box = screen.getByRole("searchbox", { name: "Search the audit trail" });
+    fireEvent.change(box, { target: { value: "delivery fee" } });
+    fireEvent.submit(box.closest("form")!);
+    await waitFor(() => expect(texts()).toEqual(["Changed the delivery fee from KSh 200 to KSh 250."]));
+  });
+
+  it("matches names, labels, numbers and detail lines, whatever the letter case, and needs every word", async () => {
+    render(<AuditTrail />);
+    await loaded();
+    search("BARAKA registered");
+    await waitFor(() => expect(texts()).toEqual(["Registered Baraka Tom as Assistant manager."]));
+    search("maintenance");
+    await waitFor(() => expect(texts()).toEqual(["Removed the staff account of demo-admin@kwamaiko.test (Admin)."]));
+    search("1e746b");
+    await waitFor(() => expect(texts()).toEqual(["Edited order #1e746b for Demo Customer."]));
+    search("only admin");
+    await waitFor(() => expect(texts()).toEqual(["Removed the staff account of demo-admin@kwamaiko.test (Admin)."]));
+    search("900");
+    await waitFor(() => expect(texts()).toEqual(["Changed the price of Beef Premium from KSh 720 to KSh 900."]));
+    search("beef password");
+    await waitFor(() => expect(screen.getByRole("status").textContent).toBe("Nothing found for “beef password”."));
+    expect(within(trail()).queryAllByRole("listitem")).toHaveLength(0);
+  });
+
+  it("does not find ids or codes that are not on screen", async () => {
+    render(<AuditTrail />);
+    await loaded();
+    search("privilege_change");
+    await waitFor(() => expect(screen.getByRole("status").textContent).toBe("Nothing found for “privilege_change”."));
+    search(TOM.slice(0, 8));
+    await waitFor(() => expect(screen.getByRole("status").textContent).toContain("Nothing found"));
+  });
+
+  it("reads every matching entry, not only the ones that were on screen", async () => {
+    twoAtATime();
+    render(<AuditTrail />);
+    await loaded();
+    expect(texts()).toHaveLength(2);
+    search("baraka");
+    // Both matches are among the oldest rows, four requests of two away.
+    await waitFor(() => expect(texts()).toEqual([
+      "Registered Baraka Tom as Assistant manager.",
+      "Changed the role of Baraka Tom from Customer to Assistant manager.",
+    ]));
+    expect(state.asked.slice(1).map((a) => a.p_before)).toEqual([null, 131, 122]);
+    expect(screen.getByRole("status").textContent).toBe("2 entries found for “baraka”.");
+    expect(screen.queryByRole("button", { name: "Show older entries" })).toBeNull();
+  });
+
+  it("says so when it stopped before reading everything", async () => {
+    vi.spyOn(auditTrail, "trailArgs").mockImplementation((f, before = null) => ({
+      p_person: f.person || null, p_action: f.action || null, p_from: f.from || null, p_to: f.to || null, p_before: before, p_limit: 4,
+    }));
+    // The stand-in holds six rows; pretend the search may read four.
+    const cap = vi.spyOn(auditTrail, "SEARCH_CAP", "get").mockReturnValue(4 as never);
+    render(<AuditTrail />);
+    await loaded();
+    search("baraka");
+    await waitFor(() =>
+      expect(screen.getByRole("status").textContent).toBe(
+        "Nothing found for “baraka” in the newest 4 of 6 entries. Set the days to search older ones."
+      )
+    );
+    cap.mockRestore();
+  });
+
+  it("works together with the filters", async () => {
+    render(<AuditTrail />);
+    await loaded();
+    search("admin");
+    await waitFor(() => expect(texts()).toHaveLength(3));
+    choose("Action", "staff.removed");
+    await waitFor(() => expect(texts()).toEqual(["Removed the staff account of demo-admin@kwamaiko.test (Admin)."]));
+    expect(lastAsk()).toMatchObject({ p_action: "staff.removed", p_limit: 200 });
+    expect(screen.getByRole("status").textContent).toBe("1 entry found for “admin”.");
+  });
+
+  it("ends when the box is emptied or everything is cleared", async () => {
+    render(<AuditTrail />);
+    await loaded();
+    search("beef");
+    await waitFor(() => expect(texts()).toHaveLength(1));
+    fireEvent.change(screen.getByRole("searchbox", { name: "Search the audit trail" }), { target: { value: "" } });
+    await waitFor(() => expect(texts()).toHaveLength(6));
+    expect(screen.getByRole("status").textContent).toBe("6 entries");
+    search("beef");
+    await waitFor(() => expect(texts()).toHaveLength(1));
+    choose("Person", MANAGER.id);
+    fireEvent.click(screen.getByRole("button", { name: "Clear all" }));
+    await waitFor(() => expect(texts()).toHaveLength(6));
+    expect((screen.getByRole("searchbox", { name: "Search the audit trail" }) as HTMLInputElement).value).toBe("");
+    expect(lastAsk()).toMatchObject({ p_person: null, p_limit: 50 });
+  });
+
+  it("shows the refusal when a search cannot read the entries", async () => {
+    render(<AuditTrail />);
+    await loaded();
+    state.refuse = "Failed to fetch";
+    search("beef");
+    expect(await screen.findByRole("alert")).toBeTruthy();
+    state.refuse = null;
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(texts()).toEqual(["Changed the price of Beef Premium from KSh 720 to KSh 900."]));
+  });
+});
+
 describe("older entries", () => {
   beforeEach(() => {
-    vi.spyOn(auditTrail, "trailArgs").mockImplementation((f, before = null) => ({
-      p_person: f.person || null, p_action: f.action || null, p_from: f.from || null, p_to: f.to || null, p_before: before, p_limit: 2,
-    }));
+    twoAtATime();
   });
 
   it("carries on from the oldest one shown, and counts what is shown", async () => {
@@ -315,7 +451,7 @@ describe("older entries", () => {
     expect(lastAsk().p_before).toBeNull();
     await waitFor(() => expect(texts()).toEqual([
       "Changed the price of Beef Premium from KSh 720 to KSh 900.",
-      "Registered Mbeche Steve as Assistant manager.",
+      "Registered Baraka Tom as Assistant manager.",
     ]));
   });
 
@@ -391,7 +527,7 @@ describe("after a change made on the admin page", () => {
       object_id: "aaaaaaaa-0000-4000-8000-000000000001", subject: "Achieng", subject_role: "kitchen", details: { role: "kitchen", email: "achieng@example.com" },
     });
     view.rerender(<AuditTrail refreshKey={1} />);
-    await waitFor(() => expect(texts()).toEqual(["Registered Achieng as Kitchen.", "Registered Mbeche Steve as Assistant manager."]));
+    await waitFor(() => expect(texts()).toEqual(["Registered Achieng as Kitchen.", "Registered Baraka Tom as Assistant manager."]));
     expect(lastAsk()).toMatchObject({ p_action: "staff.register", p_before: null });
   });
 });
