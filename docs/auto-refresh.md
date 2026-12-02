@@ -7,8 +7,9 @@ to press Refresh, though the button is still there.
 ## What happens
 
 - Every **20 seconds** while the page is in view (`AUTO_REFRESH_MS` in
-  `src/lib/autoRefresh.ts`; the rider page has its own copy of the same rule,
-  `RIDER_REFRESH_MS`).
+  `src/lib/autoRefresh.ts`).
+- The rider's page checks every **5 seconds** (`RIDER_REFRESH_MS`), so a
+  delivery shows within seconds of being assigned. See `rider-runs.md`.
 - At once when the person comes back to the tab or the window.
 - **Not** while the tab is hidden: a screen nobody looks at sends nothing.
 - **Not** while the person is in the middle of something: an update being
