@@ -1,6 +1,6 @@
-# Rider page: run cards and the map
+# Rider page: the order list and the map
 
-Changed 2026-12-02. What a rider sees at `/ride` once the manager has assigned
+Changed 2026-12-02 and 2026-12-03. What a rider sees at `/ride` once the manager has assigned
 them a delivery.
 
 ## When a delivery shows
@@ -18,37 +18,53 @@ them a delivery.
 - The page has to be open. A phone with the screen locked, or the browser
   put away, is not told anything: this is not a push notification.
 
-## What a card shows
+## The list
 
-Cards are in order of deadline and numbered from 1.
+Changed 2026-12-03. Every assigned order is one line, in order of deadline and
+numbered from 1. Above the list: "Still to collect: KSh 21,060".
 
-| Line | What it says |
+| On the line | What it says |
 | --- | --- |
-| Name | Who receives the order, and the order number |
-| Badge | **Assigned** or **Picked up** |
-| Status | "The kitchen is still preparing it", "Ready to collect at the butchery", "Booked for a later day", or "On the way to the customer" |
-| Payment | "Paid", or "Unpaid · collect KSh 1,570" |
+| Name and badge | Who receives the order; **Assigned** or **Picked up** |
+| Place | The first part of the address, and the order number |
+| Payment | "Paid · cash", "Paid · M-Pesa", "Unpaid · collect KSh 1,570", "M-Pesa being checked · KSh 1,570", or "M-Pesa not found · collect KSh 1,570" |
+| Delivery | "Delivery KSh 200", the fee of that order, or "Free delivery" |
 | Time | "Due by 13:00 · 40 min left", "Late by 30 min", or the day and slot for a later order |
 
-Then the items, the address and note, and the buttons: Call, Navigate (opens
-the pin in the phone's maps app), and Picked up, Delivered or Failed.
+The delivery fee is the one stored on the order. It is already inside the
+amount to collect.
+
+## An open order
+
+Tapping a line opens that order; tapping it again closes it. One is open at a
+time. A rider with a single order sees it open.
+
+It shows the status ("The kitchen is still preparing it", "Ready to collect at
+the butchery", "Booked for a later day", "On the way to the customer"), the
+payment, the delivery fee, the time, the items, the address and note, and the
+buttons Call, Navigate and Picked up.
+
+After Picked up the **Payment** box and the Delivered and Failed buttons
+appear. Delivered is locked until the order is paid: see `rider-payments.md`.
 
 ## Show map
 
-At the foot of each card. It opens a map inside the card:
+One button under the list. It opens one map with every stop that has a pin:
 
-- a red pin with the card's number: this customer;
-- grey numbered pins: the rider's other stops;
+- numbered pins: the stops, with the numbers of the list;
+- a red pin: the order that is open in the list;
 - K: the butchery.
 
-"This customer" and "All stops" move the view. One map is open at a time;
-"Hide map" closes it. The map is only loaded when the button is pressed, so a
-rider who never opens it uses no map tiles.
+With no order open the map shows all stops. Opening an order moves the map to
+its pin. Tapping a pin opens that order in the list. The buttons under the map
+go to the open order or back to all stops. "Hide map" closes it. The map is
+only loaded when the button is pressed, so a rider who never opens it uses no
+map tiles.
 
 The pins are the ones placed on the order at checkout or by the manager. The
 rider's own position is not read, shown or stored.
 
-An order without a pin has no map button. The card says "No pin on this
+An order without a pin is left off the map. Opened, it says "No pin on this
 order" and points to the address or the phone number.
 
 The rider's map uses the same map tiles and pin style as the manager's
@@ -57,20 +73,18 @@ only their own stops.
 
 ## Code
 
-- `src/rider/RiderApp.tsx`: the page and the cards.
+- `src/rider/RiderApp.tsx`: the page, the list and the payment box.
 - `src/rider/RunMap.tsx`: the map.
-- `src/lib/riderRuns.ts`: the wording and which pins to draw.
-- Reads the `rider_runs` view, as before. No database change.
+- `src/lib/riderRuns.ts`: the wording, the payment states and which pins to draw.
+- Reads the `rider_runs` view. Payment goes through database functions: see
+  `rider-payments.md`.
 
 ## Checked
 
-- `src/lib/riderRuns.test.ts` (12), `src/rider/RiderApp.test.tsx` (25),
-  `src/rider/RunMap.test.tsx` (7).
-- Built page in a headless browser at 390 px with a stand-in backend and the
-  site's content policy: deliveries assigned while the page was open showed
-  after 2 seconds; the map opened inside the card with the right pins; two
-  background checks left the map untouched; Picked up kept the list and the
-  map on screen; no sideways scroll, no errors.
-- The live `rider_runs` view read as each rider on 2026-12-02: the one live
-  delivery is seen by its rider, with a pin; the demo rider has none.
+- `src/lib/riderRuns.test.ts`, `src/rider/RiderApp.test.tsx`,
+  `src/rider/RunMap.test.tsx`.
+- Built page in a headless browser at 390 px, light and dark, with a stand-in
+  backend and the site's content policy: eight orders listed with payment and
+  delivery fee; one map under the list with all pins in view; a pin tap opened
+  that order and turned its pin red; no sideways scroll, no errors.
 - Not done: a signed-in run on the live site, on a real phone.

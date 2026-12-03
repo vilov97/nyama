@@ -53,6 +53,8 @@ type Report = {
     day: string;
     rider: string | null;
   }>;
+  /** Cash riders recorded at the door and have not handed in yet. Not limited to the report's days. */
+  cash_held?: Array<{ rider_id: string; rider: string; orders: number; ksh: number; since: string | null }>;
 };
 
 const METHOD_LABEL: Record<string, string> = {
@@ -68,7 +70,7 @@ const METHOD_LABEL: Record<string, string> = {
  * Numbers come from the finance_report() database function; a day is the day
  * an order is for, so an order booked on Monday for Tuesday counts on Tuesday.
  */
-export default function FinancePanel() {
+export default function FinancePanel({ reloadKey = 0 }: { reloadKey?: number }) {
   const today = shopDate(new Date());
   const [preset, setPreset] = useState<ReportPreset | "custom">("today");
   const [range, setRange] = useState<ReportRange>(() => reportRange("today", today));
@@ -77,6 +79,7 @@ export default function FinancePanel() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [lastPaid, setLastPaid] = useState<{ id: string; who: string; amount: number } | null>(null);
+  const [cashNote, setCashNote] = useState<string | null>(null);
 
   const load = useCallback(async (r: ReportRange) => {
     setLoading(true);
@@ -96,9 +99,38 @@ export default function FinancePanel() {
     }
   }, []);
 
+  // Also read again when a payment is answered in the bar above the tabs.
   useEffect(() => {
     void load(range);
-  }, [load, range]);
+  }, [load, range, reloadKey]);
+
+  /** The rider put the cash on the counter. The counted amount goes along, so a figure that changed meanwhile is refused. */
+  const receiveCash = async (held: { rider_id: string; rider: string; orders: number; ksh: number }) => {
+    const ok = window.confirm(
+      `Have you counted ${ksh(held.ksh)} in cash from ${held.rider}?\n\n` +
+        `It covers ${held.orders} ${held.orders === 1 ? "order" : "orders"}. Press OK only with the money in your hand.`
+    );
+    if (!ok) return;
+    setBusy(`cash:${held.rider_id}`);
+    setError(null);
+    setLastPaid(null);
+    setCashNote(null);
+    try {
+      const { error: rErr } = await getSupabase().rpc("rider_cash_received", {
+        p_rider: held.rider_id,
+        p_amount: held.ksh,
+      });
+      if (rErr) throw rErr;
+      setCashNote(`Received ${ksh(held.ksh)} in cash from ${held.rider}.`);
+      await load(range);
+    } catch (e) {
+      // Read the figure again first: reading clears the error line, and the reason must stay on screen.
+      await load(range);
+      setError(errorText(e, "Could not record the cash."));
+    } finally {
+      setBusy(null);
+    }
+  };
 
   const choose = (id: ReportPreset) => {
     setPreset(id);
@@ -135,6 +167,7 @@ export default function FinancePanel() {
   };
 
   const t = report?.totals;
+  const held = report?.cash_held ?? [];
   const rangeText =
     range.from === range.to
       ? dayLabel(range.from, today)
@@ -158,6 +191,12 @@ export default function FinancePanel() {
           >
             Undo
           </button>
+        </div>
+      )}
+
+      {cashNote && (
+        <div role="status" className={noticeCls}>
+          {cashNote}
         </div>
       )}
 
@@ -289,6 +328,48 @@ export default function FinancePanel() {
             )}
           </Card>
 
+          {held.length > 0 && (
+            <Card title="Cash with riders now">
+              <p className="mb-3 text-xs leading-relaxed text-neutral-600">
+                Cash each rider recorded at a customer's door and has not handed in. It already counts as money
+                received; this is where it is. All days, not only the period above.
+              </p>
+              <div className="overflow-x-auto">
+                <table className="w-full border-collapse">
+                  <thead>
+                    <tr>
+                      <th className={thCls}>Rider</th>
+                      <th className={thCls}>Orders</th>
+                      <th className={thCls}>Cash</th>
+                      <th className={thCls}>Since</th>
+                      <th className={thCls}>Hand in</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {held.map((h) => (
+                      <tr key={h.rider_id}>
+                        <td className={tdCls}>{h.rider}</td>
+                        <td className={tdCls}>{h.orders}</td>
+                        <td className={`${tdCls} whitespace-nowrap font-semibold`}>{ksh(h.ksh)}</td>
+                        <td className={`${tdCls} whitespace-nowrap`}>{h.since ? dayLabel(shopDate(new Date(h.since)), today) : ""}</td>
+                        <td className={tdCls}>
+                          <button
+                            disabled={busy !== null}
+                            onClick={() => void receiveCash(h)}
+                            className={smallBtnCls}
+                            aria-label={`Cash received from ${h.rider}: ${ksh(h.ksh)}`}
+                          >
+                            Cash received
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </Card>
+          )}
+
           <Card title={`Money to bring in (${report.unpaid.length})`}>
             {report.unpaid.length === 0 ? (
               <Empty text="Nothing outstanding. Every completed order in this period is recorded as paid." />
@@ -347,7 +428,7 @@ export default function FinancePanel() {
           </Card>
 
           {report.riders.length > 0 && (
-            <Card title="Riders: cash to hand in">
+            <Card title="Riders: deliveries in this period">
               <div className="overflow-x-auto">
                 <table className="w-full border-collapse">
                   <thead>
@@ -355,7 +436,7 @@ export default function FinancePanel() {
                       <th className={thCls}>Rider</th>
                       <th className={thCls}>Delivered</th>
                       <th className={thCls}>Value delivered</th>
-                      <th className={thCls}>Still to hand in</th>
+                      <th className={thCls}>Delivered, not paid</th>
                     </tr>
                   </thead>
                   <tbody>

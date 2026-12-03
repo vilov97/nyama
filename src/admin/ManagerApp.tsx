@@ -9,6 +9,7 @@ import InventoryPanel from "./manager/InventoryPanel";
 import FinancePanel from "./manager/FinancePanel";
 import StaffOrderPanel from "./manager/StaffOrderPanel";
 import ShopSetupPanel from "./manager/ShopSetupPanel";
+import PaymentChecks from "./manager/PaymentChecks";
 import PortalShell, { Card, Empty, portalErrorCls, tdCls, thCls } from "../auth/PortalShell";
 import { dueLabel } from "../lib/checkout";
 import { errorText } from "../lib/errors";
@@ -87,6 +88,8 @@ export default function ManagerApp() {
   const [orders, setOrders] = useState<Order[]>([]);
   const [shifts, setShifts] = useState<ShiftRow[]>([]);
   const [rosterVersion, setRosterVersion] = useState(0);
+  /** Goes up when a payment is answered in the bar above the tabs, so the Money tab reads its numbers again. */
+  const [paymentVersion, setPaymentVersion] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -148,6 +151,8 @@ export default function ManagerApp() {
       title="Today at the butchery"
     >
       {error && <div className={portalErrorCls}>{error}</div>}
+
+      <PaymentChecks canConfirm={isManager} onChanged={() => setPaymentVersion((v) => v + 1)} />
 
       {shifts.length > 0 && (
         <p className="mb-1 flex flex-wrap items-baseline gap-x-2 text-[0.7rem] font-bold uppercase tracking-[0.15em] text-neutral-500">
@@ -255,7 +260,7 @@ export default function ManagerApp() {
         ))}
       </div>
 
-      {tab === "dispatch" && <DispatchBoard />}
+      {tab === "dispatch" && <DispatchBoard canTakePayment={isManager} />}
 
       {tab === "orders" && (
         <Card title="Recent orders (latest 25)">
@@ -319,7 +324,7 @@ export default function ManagerApp() {
       {tab === "staff-order" && <StaffOrderPanel onPlaced={() => void load()} />}
 
       {tab === "inventory" && <InventoryPanel canSetPrice={isManager} />}
-      {tab === "money" && isManager && <FinancePanel />}
+      {tab === "money" && isManager && <FinancePanel reloadKey={paymentVersion} />}
       {tab === "staff" && isManager && (
         <>
           <StaffPanel actorRole={role} onChanged={() => setRosterVersion((v) => v + 1)} />

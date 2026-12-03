@@ -42,6 +42,10 @@ function runRpc(name: string, args: Row): unknown {
     Object.assign(order, { cook_status: "preparing", status: "preparing", kitchen_return_reason: args.p_reason });
     return { order_id: order.id, cook_status: "preparing", was_picked_up: wasPickedUp, rider_kept: !!delivery };
   }
+  if (name === "order_set_paid") {
+    Object.assign(order, { is_paid: args.p_paid, pay_method: args.p_paid ? args.p_method : null, pay_claim_ref: null });
+    return { order_id: order.id, is_paid: args.p_paid };
+  }
   if (name === "order_edit") {
     const p = args.p as Row;
     const was = order.total_ksh as number;
@@ -1080,6 +1084,66 @@ describe("DispatchBoard: suggesting an address while editing", () => {
     fireEvent.keyDown(addressBox(dialog), { key: "ArrowDown" });
     fireEvent.keyDown(addressBox(dialog), { key: "Enter" });
     expect(addressBox(dialog).value).toBe("Pheroze, Mowlem");
+  });
+});
+
+describe("DispatchBoard: recording an M-Pesa payment for an order on its way", () => {
+  const board = async (canTakePayment: boolean) => {
+    render(
+      <MemoryRouter>
+        <DispatchBoard canTakePayment={canTakePayment} />
+      </MemoryRouter>
+    );
+    await screen.findByRole("combobox", { name: "Rider for Wanjiru" });
+    await tapPin("Wanjiru");
+    return screen.getByRole("dialog", { name: "Assign Wanjiru" });
+  };
+
+  it("is offered to a manager on an unpaid order, and records the code typed from the till", async () => {
+    const prompt = vi.spyOn(window, "prompt").mockReturnValue(" sgr7xy12ab ");
+    const sheet = await board(true);
+    fireEvent.click(within(sheet).getByRole("button", { name: "Paid by M-Pesa" }));
+    expect(prompt.mock.calls[0]?.[0]).toBe("M-Pesa code on the till for Wanjiru, KSh 950");
+    await waitFor(() =>
+      expect(calls("order_set_paid")[0]?.args).toEqual({ p_order: "o2", p_paid: true, p_method: "mpesa", p_ref: "SGR7XY12AB" })
+    );
+    expect(await screen.findByText("Wanjiru's order is recorded as paid by M-Pesa, code SGR7XY12AB.")).toBeTruthy();
+    await waitFor(() => expect(within(sheet).getByText(/KSh 950 paid by M-Pesa/)).toBeTruthy());
+    expect(within(sheet).queryByRole("button", { name: "Paid by M-Pesa" })).toBeNull();
+  });
+
+  it("records nothing when the prompt is cancelled or the code is not an M-Pesa code", async () => {
+    const prompt = vi.spyOn(window, "prompt").mockReturnValue(null);
+    const sheet = await board(true);
+    fireEvent.click(within(sheet).getByRole("button", { name: "Paid by M-Pesa" }));
+    prompt.mockReturnValue("950");
+    fireEvent.click(within(sheet).getByRole("button", { name: "Paid by M-Pesa" }));
+    expect(await screen.findByText("An M-Pesa code is 10 letters and numbers, like SGR7XY12AB. Nothing was recorded.")).toBeTruthy();
+    expect(calls("order_set_paid")).toHaveLength(0);
+  });
+
+  it("shows the database's reason when the code is already on another order", async () => {
+    vi.spyOn(window, "prompt").mockReturnValue("SGR7XY12AB");
+    const sheet = await board(true);
+    failNextRpc = "This M-Pesa code is already recorded on order #aaaaaa. One payment pays one order.";
+    fireEvent.click(within(sheet).getByRole("button", { name: "Paid by M-Pesa" }));
+    expect(await screen.findByText("This M-Pesa code is already recorded on order #aaaaaa. One payment pays one order.")).toBeTruthy();
+    expect(within(sheet).getByText(/KSh 950 to collect/)).toBeTruthy();
+  });
+
+  it("is not offered to an assistant manager", async () => {
+    const sheet = await board(false);
+    expect(within(sheet).queryByRole("button", { name: "Paid by M-Pesa" })).toBeNull();
+  });
+
+  it("says when a rider's M-Pesa code is waiting, and offers that code in the prompt", async () => {
+    const o2 = (tables.orders ?? []).find((o) => o.id === "o2") as Row;
+    o2.pay_claim_ref = "QWE4RTY5UI";
+    const prompt = vi.spyOn(window, "prompt").mockReturnValue(null);
+    const sheet = await board(true);
+    expect(within(sheet).getByText(/to collect \(M-Pesa code QWE4RTY5UI is waiting to be checked\)/)).toBeTruthy();
+    fireEvent.click(within(sheet).getByRole("button", { name: "Paid by M-Pesa" }));
+    expect(prompt.mock.calls[0]?.[1]).toBe("QWE4RTY5UI");
   });
 });
 

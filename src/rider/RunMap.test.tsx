@@ -8,7 +8,7 @@ import type { MapStop } from "../lib/riderRuns";
  * The rider's map against a stand-in for Leaflet that records what it was
  * asked to draw. The real library is loaded from a CDN in the browser.
  */
-type Marker = { at: [number, number]; title: string; z: number; tooltip: string; icon: { html: HTMLElement; iconSize: [number, number] } };
+type Marker = { at: [number, number]; title: string; z: number; tooltip: string; click?: () => void; icon: { html: HTMLElement; iconSize: [number, number] } };
 
 const drawn = {
   center: null as [number, number] | null,
@@ -50,6 +50,10 @@ const fakeLeaflet = () => {
       const api = {
         bindTooltip: (text: string) => {
           m.tooltip = text;
+          return api;
+        },
+        on: (what: string, fn: () => void) => {
+          if (what === "click") m.click = fn;
           return api;
         },
         addTo: () => {
@@ -115,7 +119,7 @@ describe("the rider's map", () => {
     await waitFor(() => expect(drawn.markers.length).toBe(3));
     fireEvent.click(screen.getByRole("button", { name: "All 2 stops" }));
     expect(drawn.fits).toEqual([[DEPOT_AT, [-1.288, 36.8295], [-1.3, 36.8]]]);
-    fireEvent.click(screen.getByRole("button", { name: "This customer" }));
+    fireEvent.click(screen.getByRole("button", { name: "1. Wanjiru" }));
     expect(drawn.views).toEqual([{ at: [-1.288, 36.8295], zoom: 15 }]);
   });
 
@@ -135,6 +139,38 @@ describe("the rider's map", () => {
     expect(drawn.views).toEqual([]);
     expect(drawn.fits).toEqual([]);
     expect(drawn.removed).toBe(0);
+  });
+
+  it("with no order open, shows every stop and the butchery, all pins grey", async () => {
+    render(<RunMap stops={STOPS} selectedId={null} />);
+    await waitFor(() => expect(drawn.markers.length).toBe(3));
+    expect(drawn.center).toEqual(DEPOT_AT);
+    expect(drawn.fits).toEqual([[DEPOT_AT, [-1.288, 36.8295], [-1.3, 36.8]]]);
+    expect(pins().map((m) => m.icon.html.style.background)).toEqual(["rgb(115, 115, 115)", "rgb(115, 115, 115)"]);
+    expect(screen.getByRole("application", { name: "Map of your stops" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Wanjiru|Otieno/ })).toBeNull();
+  });
+
+  it("tells the page which order a tapped pin belongs to", async () => {
+    const chosen: string[] = [];
+    render(<RunMap stops={STOPS} selectedId={null} onSelect={(id) => chosen.push(id)} />);
+    await waitFor(() => expect(drawn.markers.length).toBe(3));
+    pins()[1].click?.();
+    expect(chosen).toEqual(["d-3"]);
+    expect(drawn.markers.find((m) => m.title === "Butchery")?.click).toBeUndefined();
+  });
+
+  it("goes to the pin of an order opened in the list while the map is up", async () => {
+    const { rerender } = render(<RunMap stops={STOPS} selectedId={null} />);
+    await waitFor(() => expect(drawn.markers.length).toBe(3));
+    rerender(<RunMap stops={STOPS} selectedId="d-3" />);
+    await waitFor(() => expect(drawn.views).toEqual([{ at: [-1.3, 36.8], zoom: 15 }]));
+    expect(pins()[1].icon.html.style.background).toBe("rgb(220, 38, 38)");
+    expect(drawn.removed).toBe(0);
+    // Closing the order leaves the view where it is.
+    rerender(<RunMap stops={STOPS} selectedId={null} />);
+    await waitFor(() => expect(pins()[1].icon.html.style.background).toBe("rgb(115, 115, 115)"));
+    expect(drawn.views).toHaveLength(1);
   });
 
   it("says the rider's own position is not tracked", async () => {

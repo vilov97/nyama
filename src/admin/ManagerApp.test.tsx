@@ -31,6 +31,10 @@ const state = {
   ticks: [] as string[],
   /** When on, the roster bar is worked out from the ticks, as the database view does. */
   liveBoard: false,
+  /** M-Pesa codes riders sent, waiting for the manager's answer. */
+  checks: [] as Row[],
+  /** Cash riders recorded at the door and have not handed in. */
+  cashHeld: [] as Row[],
 };
 
 const SHIFT_DEFS: Row[] = [
@@ -120,12 +124,13 @@ const report = (): Row => {
     items: [{ name: "Beef Premium", unit: "kg", qty: 5.5, revenue_ksh: 3960 }],
     riders: [{ rider: "Kimani", delivered: 2, delivered_ksh: 4300, to_hand_in_ksh: outstanding }],
     unpaid: state.unpaid,
+    cash_held: state.cashHeld,
   };
 };
 
 const rpc = async (fn: string, args: Row = {}) => {
   state.calls.push({ fn, args });
-  if (state.refuse && fn !== "staff_list" && fn !== "finance_report" && fn !== "stock_overview" && fn !== "roster_overview") {
+  if (state.refuse && !["staff_list", "finance_report", "stock_overview", "roster_overview", "payment_checks"].includes(fn)) {
     const message = state.refuse;
     state.refuse = null;
     return { data: null, error: { message } };
@@ -213,7 +218,24 @@ const rpc = async (fn: string, args: Row = {}) => {
         state.unpaid = state.unpaid.filter((u) => u !== order);
         state.collected += Number(order.total_ksh);
       }
+      if (args.p_paid) state.checks = state.checks.filter((c) => c.order_id !== args.p_order);
       return { data: null, error: null };
+    }
+    case "payment_checks":
+      return { data: state.checks, error: null };
+    case "order_payment_not_found": {
+      const check = state.checks.find((c) => c.order_id === args.p_order);
+      state.checks = state.checks.filter((c) => c !== check);
+      return { data: { order_id: args.p_order, ref: check?.ref, found: false }, error: null };
+    }
+    case "rider_cash_received": {
+      const held = state.cashHeld.find((h) => h.rider_id === args.p_rider);
+      if (!held) return { data: null, error: { message: "This rider holds no cash." } };
+      if (held.ksh !== args.p_amount) {
+        return { data: null, error: { message: `This rider now holds KSh ${Number(held.ksh).toLocaleString("en-KE")}. Count again and try again.` } };
+      }
+      state.cashHeld = state.cashHeld.filter((h) => h !== held);
+      return { data: { rider_id: args.p_rider, orders: held.orders, total_ksh: held.ksh }, error: null };
     }
     case "staff_for_orders":
       return { data: state.orderStaff, error: null };
@@ -332,6 +354,8 @@ beforeEach(() => {
   state.rosterStaff = [];
   state.ticks = [];
   state.liveBoard = false;
+  state.checks = [];
+  state.cashHeld = [];
   state.unpaid = [
     { id: "aaaaaa11-0000-0000-0000-000000000001", receiver: "Wanjiru", total_ksh: 2500, fulfilment: "delivery", status: "delivered", day: "2026-11-30", due_by: "2026-11-30T09:00:00Z", rider: "Kimani" },
   ];
@@ -1210,7 +1234,8 @@ describe("financial report", () => {
     expect(within(tile("Sales")).getByText("KSh 4,300")).toBeTruthy();
     expect(within(tile("Money received")).getByText("KSh 1,800")).toBeTruthy();
     expect(within(tile("Not paid in yet")).getByText("KSh 2,500")).toBeTruthy();
-    expect(screen.getByText("Riders: cash to hand in")).toBeTruthy();
+    expect(screen.getByText("Riders: deliveries in this period")).toBeTruthy();
+    expect(screen.queryByText("Cash with riders now")).toBeNull();
   });
 
   it("asks for the last seven days when that range is chosen", async () => {
@@ -1261,6 +1286,134 @@ describe("financial report", () => {
     fireEvent.click(screen.getByRole("button", { name: /^Paid in cash: Wanjiru/ }));
     expect(await screen.findByText("sign in with your authenticator code to record payments")).toBeTruthy();
     expect(screen.getByText("Money to bring in (1)")).toBeTruthy();
+  });
+});
+
+describe("M-Pesa codes sent by riders", () => {
+  const CHECK: Row = {
+    order_id: "cccccc33-0000-0000-0000-000000000003", receiver: "Otieno", receiver_phone: "+254722000333",
+    total_ksh: 3100, ref: "SGR7XY12AB", reported_at: "2026-11-30T08:57:00Z", rider: "Kimani", rider_phone: "0711000111",
+  };
+  const bar = () => within(screen.getByRole("region", { name: "M-Pesa payments to check" }));
+
+  it("shows nothing while no code is waiting", async () => {
+    open();
+    await waitFor(() => expect(callsTo("payment_checks")).toHaveLength(1));
+    expect(screen.queryByRole("region", { name: "M-Pesa payments to check" })).toBeNull();
+  });
+
+  it("shows the code, the amount, the customer, the rider and how long ago, on every tab", async () => {
+    state.checks = [{ ...CHECK }];
+    open("/manager?tab=inventory");
+    await screen.findByRole("region", { name: "M-Pesa payments to check" });
+    expect(bar().getByText("M-Pesa to check (1)")).toBeTruthy();
+    expect(bar().getByText("SGR7XY12AB")).toBeTruthy();
+    expect(bar().getByText(/KSh 3,100/)).toBeTruthy();
+    expect(bar().getByText(/Otieno, \+254722000333/).textContent).toContain("sent by Kimani 3 min ago");
+    expect(bar().getByText(/not on\s+a photo of a message/)).toBeTruthy();
+    expect(bar().getByRole("link", { name: "Call rider" }).getAttribute("href")).toBe("tel:0711000111");
+  });
+
+  it("records the payment with that code when the manager says the money is there", async () => {
+    state.checks = [{ ...CHECK }];
+    open();
+    await screen.findByRole("region", { name: "M-Pesa payments to check" });
+    fireEvent.click(bar().getByRole("button", { name: "Money is there: SGR7XY12AB" }));
+    await waitFor(() =>
+      expect(callsTo("order_set_paid")[0]?.args).toEqual({
+        p_order: "cccccc33-0000-0000-0000-000000000003", p_paid: true, p_method: "mpesa", p_ref: "SGR7XY12AB",
+      })
+    );
+    expect(await screen.findByText("Recorded: KSh 3,100 from Otieno by M-Pesa, code SGR7XY12AB. The rider can hand over.")).toBeTruthy();
+    expect(screen.queryByText("M-Pesa to check (1)")).toBeNull();
+    fireEvent.click(bar().getByRole("button", { name: "OK" }));
+    expect(screen.queryByRole("region", { name: "M-Pesa payments to check" })).toBeNull();
+  });
+
+  it("tells the rider when the money is not there, and leaves the order unpaid", async () => {
+    state.checks = [{ ...CHECK }];
+    open();
+    await screen.findByRole("region", { name: "M-Pesa payments to check" });
+    fireEvent.click(bar().getByRole("button", { name: "Not there: SGR7XY12AB" }));
+    await waitFor(() =>
+      expect(callsTo("order_payment_not_found")[0]?.args).toEqual({ p_order: "cccccc33-0000-0000-0000-000000000003" })
+    );
+    expect(callsTo("order_set_paid")).toHaveLength(0);
+    expect(await screen.findByText("Told Kimani: no payment with code SGR7XY12AB. The order stays unpaid.")).toBeTruthy();
+  });
+
+  it("shows the database's reason when the code is already on another order, and keeps the code listed", async () => {
+    state.checks = [{ ...CHECK }];
+    open();
+    await screen.findByRole("region", { name: "M-Pesa payments to check" });
+    state.refuse = "This M-Pesa code is already recorded on order #aaaaaa. One payment pays one order.";
+    fireEvent.click(bar().getByRole("button", { name: "Money is there: SGR7XY12AB" }));
+    expect((await bar().findByRole("alert")).textContent).toBe(
+      "This M-Pesa code is already recorded on order #aaaaaa. One payment pays one order."
+    );
+    expect(bar().getByText("M-Pesa to check (1)")).toBeTruthy();
+  });
+
+  it("lets an assistant manager see the code but not answer", async () => {
+    state.role = "assistant_manager";
+    state.checks = [{ ...CHECK }];
+    open();
+    await screen.findByRole("region", { name: "M-Pesa payments to check" });
+    expect(bar().getByText("SGR7XY12AB")).toBeTruthy();
+    expect(bar().queryByRole("button", { name: /Money is there/ })).toBeNull();
+    expect(bar().queryByRole("button", { name: /Not there/ })).toBeNull();
+    expect(bar().getByText("Only the manager can answer. Tell the manager now.")).toBeTruthy();
+  });
+
+  it("reads the money report again after an answer, so the Money tab is not stale", async () => {
+    state.checks = [{ ...CHECK }];
+    open("/manager?tab=money");
+    await screen.findByText("Money to bring in (1)");
+    const before = callsTo("finance_report").length;
+    fireEvent.click(bar().getByRole("button", { name: "Money is there: SGR7XY12AB" }));
+    await waitFor(() => expect(callsTo("finance_report").length).toBe(before + 1));
+  });
+});
+
+describe("cash with riders", () => {
+  const HELD: Row = { rider_id: "s-kimani", rider: "Kimani", orders: 2, ksh: 4140, since: "2026-11-30T07:10:00Z" };
+
+  it("lists each rider holding cash, with the amount and the number of orders", async () => {
+    state.cashHeld = [{ ...HELD }];
+    open("/manager?tab=money");
+    await screen.findByText("Cash with riders now");
+    const rowEl = screen.getByRole("button", { name: "Cash received from Kimani: KSh 4,140" }).closest("tr") as HTMLElement;
+    expect(within(rowEl).getByText("Kimani")).toBeTruthy();
+    expect(within(rowEl).getByText("2")).toBeTruthy();
+    expect(within(rowEl).getByText("KSh 4,140")).toBeTruthy();
+    expect(within(rowEl).getByText("Today")).toBeTruthy();
+  });
+
+  it("records the hand-in only after the manager confirms the counted amount", async () => {
+    state.cashHeld = [{ ...HELD }];
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    open("/manager?tab=money");
+    await screen.findByText("Cash with riders now");
+    fireEvent.click(screen.getByRole("button", { name: "Cash received from Kimani: KSh 4,140" }));
+    expect(confirm.mock.calls[0]?.[0]).toContain("Have you counted KSh 4,140 in cash from Kimani?");
+    expect(callsTo("rider_cash_received")).toHaveLength(0);
+
+    confirm.mockReturnValue(true);
+    fireEvent.click(screen.getByRole("button", { name: "Cash received from Kimani: KSh 4,140" }));
+    await waitFor(() => expect(callsTo("rider_cash_received")[0]?.args).toEqual({ p_rider: "s-kimani", p_amount: 4140 }));
+    expect(await screen.findByText("Received KSh 4,140 in cash from Kimani.")).toBeTruthy();
+    await waitFor(() => expect(screen.queryByText("Cash with riders now")).toBeNull());
+  });
+
+  it("shows the new figure when the rider collected more since the page was read", async () => {
+    state.cashHeld = [{ ...HELD }];
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    open("/manager?tab=money");
+    await screen.findByText("Cash with riders now");
+    state.cashHeld = [{ ...HELD, orders: 3, ksh: 5780 }];
+    fireEvent.click(screen.getByRole("button", { name: "Cash received from Kimani: KSh 4,140" }));
+    expect(await screen.findByText("This rider now holds KSh 5,780. Count again and try again.")).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "Cash received from Kimani: KSh 5,780" })).toBeTruthy();
   });
 });
 

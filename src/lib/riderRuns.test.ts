@@ -1,5 +1,23 @@
 import { describe, expect, it } from "vitest";
-import { arrivedIds, arrivedText, hasPin, mapStops, paymentText, receiverName, runStage, type Run } from "./riderRuns";
+import {
+  amountParts,
+  arrivedIds,
+  arrivedText,
+  canHandOver,
+  feeText,
+  hasPin,
+  mapStops,
+  mpesaCode,
+  mpesaCodeProblem,
+  payNews,
+  payState,
+  paymentText,
+  receiverName,
+  runStage,
+  shortPlace,
+  toCollect,
+  type Run,
+} from "./riderRuns";
 
 const run = (over: Partial<Run> = {}): Run => ({
   delivery_id: "d-1",
@@ -120,5 +138,107 @@ describe("arrivedIds and arrivedText", () => {
   it("words one and many", () => {
     expect(arrivedText(1)).toBe("1 new delivery assigned to you.");
     expect(arrivedText(3)).toBe("3 new deliveries assigned to you.");
+  });
+});
+
+describe("where the money stands", () => {
+  const unpaid = { is_paid: false, total_ksh: 1570, pay_claim_ref: null, pay_claim_rejected_at: null, pay_method: null };
+
+  it("names the five states", () => {
+    expect(payState(unpaid)).toBe("unpaid");
+    expect(payState({ ...unpaid, is_paid: true })).toBe("paid");
+    expect(payState({ ...unpaid, total_ksh: 0 })).toBe("nothing");
+    expect(payState({ ...unpaid, pay_claim_ref: "SGR7XY12AB" })).toBe("waiting");
+    expect(payState({ ...unpaid, pay_claim_ref: "SGR7XY12AB", pay_claim_rejected_at: "2026-11-30T09:05:00Z" })).toBe("not_found");
+    // Paid wins over an old code that was turned down.
+    expect(payState({ ...unpaid, is_paid: true, pay_claim_ref: "SGR7XY12AB", pay_claim_rejected_at: "x" })).toBe("paid");
+  });
+
+  it("lets the order go only when it is paid or there is nothing to pay", () => {
+    expect(canHandOver(unpaid)).toBe(false);
+    expect(canHandOver({ ...unpaid, pay_claim_ref: "SGR7XY12AB" })).toBe(false);
+    expect(canHandOver({ ...unpaid, pay_claim_ref: "SGR7XY12AB", pay_claim_rejected_at: "x" })).toBe(false);
+    expect(canHandOver({ ...unpaid, is_paid: true })).toBe(true);
+    expect(canHandOver({ ...unpaid, total_ksh: 0 })).toBe(true);
+  });
+
+  it("says each state in one line", () => {
+    expect(paymentText({ ...unpaid, is_paid: true, pay_method: "cash" })).toBe("Paid \u00b7 cash");
+    expect(paymentText({ ...unpaid, is_paid: true, pay_method: "mpesa" })).toBe("Paid \u00b7 M-Pesa");
+    expect(paymentText({ ...unpaid, total_ksh: 0 })).toBe("Nothing to pay");
+    expect(paymentText({ ...unpaid, pay_claim_ref: "SGR7XY12AB" })).toBe("M-Pesa being checked \u00b7 KSh 1,570");
+    expect(paymentText({ ...unpaid, pay_claim_ref: "SGR7XY12AB", pay_claim_rejected_at: "x" })).toBe(
+      "M-Pesa not found \u00b7 collect KSh 1,570"
+    );
+  });
+
+  it("adds up what is still to collect", () => {
+    expect(toCollect([unpaid, { ...unpaid, is_paid: true }, { ...unpaid, total_ksh: 650, pay_claim_ref: "SGR7XY12AB" }])).toBe(2220);
+    expect(toCollect([])).toBe(0);
+  });
+
+  it("says the delivery fee, which differs with the distance", () => {
+    expect(feeText({ delivery_fee_ksh: 200 })).toBe("Delivery KSh 200");
+    expect(feeText({ delivery_fee_ksh: 1500 })).toBe("Delivery KSh 1,500");
+    expect(feeText({ delivery_fee_ksh: 0 })).toBe("Free delivery");
+    expect(feeText({ delivery_fee_ksh: null })).toBeNull();
+    expect(feeText({})).toBeNull();
+  });
+
+  it("splits the amount into meat and delivery", () => {
+    expect(amountParts({ subtotal_ksh: 1370, delivery_fee_ksh: 200 })).toBe("Meat KSh 1,370 + delivery KSh 200");
+    expect(amountParts({ subtotal_ksh: 1370, delivery_fee_ksh: 0 })).toBe("Meat KSh 1,370, free delivery");
+    expect(amountParts({ subtotal_ksh: null, delivery_fee_ksh: 200 })).toBeNull();
+  });
+});
+
+describe("an M-Pesa code typed by the rider", () => {
+  it("is tidied to capitals without spaces", () => {
+    expect(mpesaCode(" sgr7 xy12ab ")).toBe("SGR7XY12AB");
+    expect(mpesaCode("SGR7-XY12-AB.")).toBe("SGR7XY12AB");
+  });
+
+  it("must be ten letters and numbers with at least one letter", () => {
+    expect(mpesaCodeProblem("SGR7XY12AB")).toBeNull();
+    expect(mpesaCodeProblem("sgr7xy12ab")).toBeNull();
+    expect(mpesaCodeProblem("")).toBe("Type the M-Pesa code from the customer's message.");
+    expect(mpesaCodeProblem("SGR7XY12A")).toMatch(/10 letters and numbers/);
+    expect(mpesaCodeProblem("SGR7XY12ABC")).toMatch(/10 letters and numbers/);
+    // A phone number or an amount is not a code.
+    expect(mpesaCodeProblem("0712345678")).toMatch(/10 letters and numbers/);
+  });
+});
+
+describe("shortPlace", () => {
+  it("takes the first part of the address", () => {
+    expect(shortPlace("Upper Hill, near Radisson Blu")).toBe("Upper Hill");
+    expect(shortPlace("Gate 4")).toBe("Gate 4");
+    expect(shortPlace("  ")).toBeNull();
+    expect(shortPlace(null)).toBeNull();
+  });
+});
+
+describe("payNews", () => {
+  const base = {
+    delivery_id: "d-1", order_id: "o-1", delivery_status: "picked_up", created_at: "", receiver: "Wanjiru",
+    receiver_phone: null, drop_address: null, drop_lat: null, drop_lng: null, drop_note: null, total_ksh: 1570,
+    is_paid: false, due_from: "", due_by: "", cook_status: "ready", items: [],
+  } as unknown as Run;
+  const waiting = { ...base, pay_claim_ref: "SGR7XY12AB" };
+
+  it("reports the office's answer for an order that was waiting", () => {
+    expect(payNews([waiting], [{ ...waiting, is_paid: true, pay_claim_ref: null }])).toEqual([
+      { id: "d-1", name: "Wanjiru", kind: "paid" },
+    ]);
+    expect(payNews([waiting], [{ ...waiting, pay_claim_rejected_at: "x" }])).toEqual([
+      { id: "d-1", name: "Wanjiru", kind: "not_found" },
+    ]);
+  });
+
+  it("says nothing while it still waits, when the rider recorded cash, or when the run is gone", () => {
+    expect(payNews([waiting], [waiting])).toEqual([]);
+    expect(payNews([base], [{ ...base, is_paid: true }])).toEqual([]);
+    expect(payNews([waiting], [])).toEqual([]);
+    expect(payNews([], [{ ...base, is_paid: true }])).toEqual([]);
   });
 });

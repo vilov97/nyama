@@ -129,6 +129,10 @@ const ACTION_LABEL: Record<string, string> = {
   "menu.price_changed": "Price changed",
   "order.edited": "Order edited",
   "order.payment": "Payment recorded",
+  "order.payment_reported": "M-Pesa code sent by rider",
+  "order.payment_not_found": "M-Pesa payment not found",
+  "order.payment_code_reused": "M-Pesa code used twice",
+  "rider.cash_received": "Rider's cash received",
   "order.placed_for_staff": "Staff order placed",
   "order.returned_to_kitchen": "Order sent back to kitchen",
   "order.refund_approved": "Refund approved",
@@ -335,15 +339,54 @@ export function entryText(row: TrailRow, today: string): { text: string; lines: 
       break;
     }
     case "order.payment": {
-      use("paid", "was_paid", "method", "ref", "total_ksh");
+      use("paid", "was_paid", "method", "ref", "total_ksh", "collected_by", "reported_ref", "rider_id");
       if (d.paid === true) {
         const method = str(d.method);
         const how = method ? (PAY_METHOD[method] ?? method) : null;
-        text = `Marked ${order} as paid${money(d.total_ksh) ? `: ${money(d.total_ksh)}` : ""}${how ? ` by ${how}` : ""}.`;
+        if (d.collected_by === "rider") {
+          text = `Collected ${money(d.total_ksh) ?? "the money"} in cash at the door for ${order}.`;
+          lines.push("Recorded by the rider. The cash is with the rider until the office receives it");
+        } else {
+          text = `Marked ${order} as paid${money(d.total_ksh) ? `: ${money(d.total_ksh)}` : ""}${how ? ` by ${how}` : ""}.`;
+        }
         if (str(d.ref)) lines.push(`Reference: ${str(d.ref)}`);
+        if (str(d.reported_ref)) {
+          lines.push(
+            str(d.reported_ref) === str(d.ref)
+              ? `The code was sent by ${row.rider_name ?? "the rider"} and found on the till`
+              : `${row.rider_name ?? "The rider"} had sent code ${str(d.reported_ref)}`
+          );
+        }
       } else {
         text = `Marked ${order} as not paid${money(d.total_ksh) ? ` (${money(d.total_ksh)})` : ""}.`;
       }
+      break;
+    }
+    case "order.payment_reported": {
+      use("method", "ref", "total_ksh");
+      text = `Sent M-Pesa code ${str(d.ref) ?? ""} for ${order}${money(d.total_ksh) ? ` (${money(d.total_ksh)})` : ""} to the office to check.`.replace("  ", " ");
+      lines.push("A report from the rider, not a payment: the order stays unpaid until the office confirms");
+      break;
+    }
+    case "order.payment_not_found": {
+      use("ref", "total_ksh", "rider_id");
+      text = `Did not find an M-Pesa payment${str(d.ref) ? ` with code ${str(d.ref)}` : ""} for ${order}${money(d.total_ksh) ? ` (${money(d.total_ksh)})` : ""}.`;
+      lines.push(`${row.rider_name ? `${row.rider_name} was` : "The rider was"} told not to hand over`);
+      break;
+    }
+    case "order.payment_code_reused": {
+      use("ref", "total_ksh", "other_order");
+      const other = str(d.other_order);
+      text = `Tried M-Pesa code ${str(d.ref) ?? ""} for ${order}, but it is already on ${other ? `order #${other.slice(0, 6)}` : "another order"}.`.replace("  ", " ");
+      lines.push("Refused: one payment pays one order. Worth a look");
+      break;
+    }
+    case "rider.cash_received": {
+      use("orders", "total_ksh", "order_ids");
+      const n = num(d.orders);
+      text = `Received ${money(d.total_ksh) ?? "cash"} in cash from ${row.subject ?? (row.subject_gone ? "a rider whose account was removed" : "a rider")}${n !== null ? `, for ${n} ${n === 1 ? "order" : "orders"}` : ""}.`;
+      const ids = Array.isArray(d.order_ids) ? d.order_ids.filter((x): x is string => typeof x === "string") : [];
+      if (ids.length > 0) lines.push(`Orders: ${ids.map((id) => `#${id.slice(0, 6)}`).join(", ")}`);
       break;
     }
     case "order.placed_for_staff": {

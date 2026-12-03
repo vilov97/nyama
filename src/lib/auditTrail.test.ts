@@ -128,6 +128,76 @@ describe("what happened, in words", () => {
     readable(undone);
   });
 
+  it("a rider collected cash at the door", () => {
+    const o = { action: "order.payment", details: { paid: true, was_paid: false, method: "cash", ref: null, total_ksh: 1570, collected_by: "rider" } };
+    expect(said(o)).toEqual({
+      text: "Collected KSh 1,570 in cash at the door for order #1e746b for Demo Customer.",
+      lines: ["Recorded by the rider. The cash is with the rider until the office receives it"],
+    });
+    readable(o);
+  });
+
+  it("a rider sent an M-Pesa code, which is not a payment", () => {
+    const o = { action: "order.payment_reported", details: { method: "mpesa", ref: "SGR7XY12AB", total_ksh: 1570 } };
+    expect(said(o)).toEqual({
+      text: "Sent M-Pesa code SGR7XY12AB for order #1e746b for Demo Customer (KSh 1,570) to the office to check.",
+      lines: ["A report from the rider, not a payment: the order stays unpaid until the office confirms"],
+    });
+    readable(o);
+  });
+
+  it("the office confirmed the code a rider sent", () => {
+    const o = {
+      action: "order.payment",
+      rider_name: "Kip",
+      details: { paid: true, was_paid: false, method: "mpesa", ref: "SGR7XY12AB", total_ksh: 1570, reported_ref: "SGR7XY12AB", rider_id: "cf0884a3-aeaa-487c-98f6-ef8f5ed978f9" },
+    };
+    expect(said(o)).toEqual({
+      text: "Marked order #1e746b for Demo Customer as paid: KSh 1,570 by M-Pesa.",
+      lines: ["Reference: SGR7XY12AB", "The code was sent by Kip and found on the till"],
+    });
+    readable(o);
+    const other = { ...o, details: { ...o.details, ref: "QWE4RTY5UI" } };
+    expect(said(other).lines).toEqual(["Reference: QWE4RTY5UI", "Kip had sent code SGR7XY12AB"]);
+  });
+
+  it("the office did not find the money for a code", () => {
+    const o = {
+      action: "order.payment_not_found",
+      rider_name: "Kip",
+      details: { ref: "SGR7XY12AB", total_ksh: 1570, rider_id: "cf0884a3-aeaa-487c-98f6-ef8f5ed978f9" },
+    };
+    expect(said(o)).toEqual({
+      text: "Did not find an M-Pesa payment with code SGR7XY12AB for order #1e746b for Demo Customer (KSh 1,570).",
+      lines: ["Kip was told not to hand over"],
+    });
+    readable(o);
+  });
+
+  it("a code that is already on another order was tried", () => {
+    const o = {
+      action: "order.payment_code_reused",
+      details: { ref: "SGR7XY12AB", total_ksh: 1570, other_order: "5a11ce00-0000-4000-8000-000000000001" },
+    };
+    expect(said(o)).toEqual({
+      text: "Tried M-Pesa code SGR7XY12AB for order #1e746b for Demo Customer, but it is already on order #5a11ce.",
+      lines: ["Refused: one payment pays one order. Worth a look"],
+    });
+    readable(o);
+  });
+
+  it("the office received a rider's cash", () => {
+    const o = {
+      action: "rider.cash_received",
+      object_type: "profiles",
+      object_id: "cf0884a3-aeaa-487c-98f6-ef8f5ed978f9",
+      subject: "Kip",
+      details: { orders: 2, total_ksh: 4140, order_ids: ["5a11ce00-0000-4000-8000-000000000001", "1e746b46-fe85-4b28-b611-e8b4d9eab940"] },
+    };
+    expect(said(o)).toEqual({ text: "Received KSh 4,140 in cash from Kip, for 2 orders.", lines: ["Orders: #5a11ce, #1e746b"] });
+    readable(o);
+  });
+
   it("an order was sent back to the kitchen", () => {
     const o = {
       action: "order.returned_to_kitchen",

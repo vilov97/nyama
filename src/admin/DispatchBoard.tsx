@@ -64,6 +64,10 @@ type DeliveryOrder = {
   kitchen_note: string | null;
   delivery_fee_ksh: number;
   kitchen_return_reason: string | null;
+  pay_method?: string | null;
+  /** An M-Pesa code the rider sent, waiting for the manager's answer. */
+  pay_claim_ref?: string | null;
+  pay_claim_rejected_at?: string | null;
 };
 
 /** Ready-made reasons for sending an order back, one tap each. */
@@ -83,6 +87,17 @@ const COOK_LABEL: Record<string, string> = {
   ready: "Ready",
   done: "Ready",
 };
+
+/** Where the money stands, for the line under the customer's name. */
+function payWords(o: Pick<DeliveryOrder, "is_paid" | "pay_method" | "pay_claim_ref" | "pay_claim_rejected_at">): string {
+  if (o.is_paid) return o.pay_method === "mpesa" ? "paid by M-Pesa" : o.pay_method === "cash" ? "paid in cash" : "paid";
+  if (o.pay_claim_ref) {
+    return o.pay_claim_rejected_at
+      ? `to collect (M-Pesa code ${o.pay_claim_ref} was not found)`
+      : `to collect (M-Pesa code ${o.pay_claim_ref} is waiting to be checked)`;
+  }
+  return "to collect";
+}
 
 type CustomerProfile = {
   id: string;
@@ -119,7 +134,7 @@ const kickerCls = "text-[0.7rem] font-bold uppercase tracking-[0.15em] text-neut
  * rider. An open customer can also be edited, moved to another rider, or sent
  * back to the kitchen.
  */
-export default function DispatchBoard() {
+export default function DispatchBoard({ canTakePayment = false }: { canTakePayment?: boolean }) {
   const [orders, setOrders] = useState<DeliveryOrder[]>([]);
   const [routes, setRoutes] = useState<Route[]>([]);
   const [staff, setStaff] = useState<Staff[]>([]);
@@ -169,7 +184,7 @@ export default function DispatchBoard() {
         sb
           .from("orders")
           .select(
-            "id, customer_id, status, total_ksh, is_paid, drop_note, drop_lat, drop_lng, route_id, receiver, receiver_phone, cook_status, delivery_status, created_at, drop_address, due_from, due_by, kitchen_note, delivery_fee_ksh, kitchen_return_reason"
+            "id, customer_id, status, total_ksh, is_paid, drop_note, drop_lat, drop_lng, route_id, receiver, receiver_phone, cook_status, delivery_status, created_at, drop_address, due_from, due_by, kitchen_note, delivery_fee_ksh, kitchen_return_reason, pay_method, pay_claim_ref, pay_claim_rejected_at"
           )
           .in("status", LIVE_STATUSES)
           // Pickup orders are handed over at the counter and never need a rider.
@@ -497,6 +512,45 @@ export default function DispatchBoard() {
     }
   };
 
+  /**
+   * The customer paid the till by M-Pesa while the order is still on its way
+   * (the rider may have no signal to send the code). Manager and admin only;
+   * the database refuses a code that is already on another order.
+   */
+  const recordMpesa = async (orderRow: OrderRow) => {
+    const typed = window.prompt(
+      `M-Pesa code on the till for ${customerName(orderRow)}, KSh ${orderRow.total_ksh.toLocaleString()}`,
+      orderRow.pay_claim_ref ?? ""
+    );
+    if (typed === null) return; // cancelled
+    const code = typed.replace(/[^A-Za-z0-9]/g, "").toUpperCase();
+    if (code.length !== 10) {
+      setError("An M-Pesa code is 10 letters and numbers, like SGR7XY12AB. Nothing was recorded.");
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const { error: rpcErr } = await getSupabase().rpc("order_set_paid", {
+        p_order: orderRow.id,
+        p_paid: true,
+        p_method: "mpesa",
+        p_ref: code,
+      });
+      if (rpcErr) throw rpcErr;
+      setNotice(
+        `${customerName(orderRow)}'s order is recorded as paid by M-Pesa, code ${code}.` +
+          (orderRow.rider ? ` ${orderRow.rider.full_name || "The rider"} can hand it over.` : "")
+      );
+      await load();
+    } catch (e) {
+      setError(errorText(e, "Could not record the payment."));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const onEdited = async (name: string, result: OrderEditResult) => {
     setEditingId(null);
     setError(null);
@@ -692,7 +746,7 @@ export default function DispatchBoard() {
                     {" · "}
                     {isSentBack(selected) ? "Sent back to the kitchen" : COOK_LABEL[selected.cook_status] ?? selected.cook_status}
                     {" · "}
-                    KSh {selected.total_ksh.toLocaleString()} {selected.is_paid ? "paid" : "to collect"}
+                    KSh {selected.total_ksh.toLocaleString()} {payWords(selected)}
                     {(selected.receiver_phone || profiles[selected.customer_id]?.phone) &&
                       ` · ${selected.receiver_phone || profiles[selected.customer_id]?.phone}`}
                     {!selected.coord && " · no pin on the map"}
@@ -737,6 +791,16 @@ export default function DispatchBoard() {
                     }`}
                   >
                     Return to kitchen
+                  </button>
+                )}
+                {canTakePayment && !selected.is_paid && selected.total_ksh > 0 && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void recordMpesa(selected)}
+                    className="cursor-pointer border border-neutral-300 bg-white px-3 py-2 text-xs font-bold uppercase tracking-widest text-neutral-900 transition-colors hover:border-neutral-900 disabled:opacity-50"
+                  >
+                    Paid by M-Pesa
                   </button>
                 )}
               </div>

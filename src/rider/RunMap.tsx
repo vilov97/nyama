@@ -12,25 +12,53 @@ const SELECTED_COLOR = "#dc2626";
 const OTHER_COLOR = "#737373";
 
 /**
- * The rider's map: where one customer is, with the butchery and the rider's
- * other stops around it. The pins are the ones the customer or the manager
- * placed on the order; the rider's own position is neither read nor shown.
+ * The rider's map: every stop the rider holds, numbered as in the list, with
+ * the butchery. The pins are the ones the customer or the manager placed on
+ * the order; the rider's own position is neither read nor shown.
  *
- * The map opens on the chosen customer. Later refreshes of the run list move
- * the pins if they changed but leave the view where the rider put it.
+ * With an order open in the list its pin is red and the map goes to it. With
+ * none open the map shows all stops. Tapping a pin opens that order. Later
+ * refreshes of the run list move the pins if they changed but leave the view
+ * where the rider put it.
  */
-export default function RunMap({ stops, selectedId }: { stops: MapStop[]; selectedId: string }) {
+export default function RunMap({
+  stops,
+  selectedId,
+  onSelect,
+}: {
+  stops: MapStop[];
+  /** The order open in the list, if any. */
+  selectedId: string | null;
+  /** A pin was tapped. */
+  onSelect?: (id: string) => void;
+}) {
   const LRef = useRef<typeof LeafletNs | null>(null);
   const layerRef = useRef<LeafletNs.LayerGroup | null>(null);
   const [ready, setReady] = useState(false);
   const [failed, setFailed] = useState(false);
+  const onSelectRef = useRef(onSelect);
+  onSelectRef.current = onSelect;
 
   const selected = stops.find((s) => s.id === selectedId) ?? null;
   const start: [number, number] = selected ? [selected.lat, selected.lng] : [DEPOT.lat, DEPOT.lng];
+  const stopsRef = useRef(stops);
+  stopsRef.current = stops;
+
+  const fitAll = (L: typeof LeafletNs, map: LeafletNs.Map) => {
+    const points: Array<[number, number]> = [
+      [DEPOT.lat, DEPOT.lng],
+      ...stopsRef.current.map((s) => [s.lat, s.lng] as [number, number]),
+    ];
+    map.fitBounds(L.latLngBounds(points), { padding: [30, 30], maxZoom: STOP_ZOOM });
+  };
+
+  /** Whether the map opened with an order chosen: then it starts on that customer, not on all stops. */
+  const openedOn = useRef(selectedId);
 
   const { containerRef, mapRef } = useLeafletMap(start, STOP_ZOOM, (L, map) => {
     LRef.current = L;
     layerRef.current = L.layerGroup().addTo(map);
+    if (openedOn.current === null) fitAll(L, map);
     setReady(true);
   });
 
@@ -61,16 +89,24 @@ export default function RunMap({ stops, selectedId }: { stops: MapStop[]; select
         title: `${stop.label}. ${stop.name}`,
       })
         .bindTooltip(`${stop.label}. ${stop.name}`, { direction: "top" })
+        .on("click", () => onSelectRef.current?.(stop.id))
         .addTo(layer);
     });
   }, [ready, stops, selectedId]);
 
+  // Another order was opened in the list while the map is up: go to its pin.
+  const shownFor = useRef(selectedId);
+  useEffect(() => {
+    if (!ready || shownFor.current === selectedId) return;
+    shownFor.current = selectedId;
+    const stop = stopsRef.current.find((s) => s.id === selectedId);
+    if (stop) mapRef.current?.setView([stop.lat, stop.lng], STOP_ZOOM);
+  }, [ready, selectedId, mapRef]);
+
   const showAll = () => {
     const L = LRef.current;
     const map = mapRef.current;
-    if (!L || !map) return;
-    const points: Array<[number, number]> = [[DEPOT.lat, DEPOT.lng], ...stops.map((s) => [s.lat, s.lng] as [number, number])];
-    map.fitBounds(L.latLngBounds(points), { padding: [30, 30], maxZoom: STOP_ZOOM });
+    if (L && map) fitAll(L, map);
   };
 
   const showCustomer = () => {
@@ -91,21 +127,23 @@ export default function RunMap({ stops, selectedId }: { stops: MapStop[]; select
         <div
           ref={containerRef}
           role="application"
-          aria-label={selected ? `Map: ${selected.name}` : "Map"}
-          className="h-[260px] w-full bg-neutral-100"
+          aria-label={selected ? `Map: ${selected.name}` : "Map of your stops"}
+          className="h-[320px] w-full bg-neutral-100"
         />
       </div>
       <div className="mt-2 flex flex-wrap items-center gap-2">
-        <button type="button" onClick={showCustomer} disabled={!ready} className={mapBtnCls}>
-          This customer
-        </button>
+        {selected && (
+          <button type="button" onClick={showCustomer} disabled={!ready} className={mapBtnCls}>
+            {selected.label}. {selected.name}
+          </button>
+        )}
         <button type="button" onClick={showAll} disabled={!ready} className={mapBtnCls}>
           {stops.length > 1 ? `All ${stops.length} stops` : "Customer and butchery"}
         </button>
       </div>
       <p className="mt-2 text-xs leading-relaxed text-neutral-500">
-        Red pin: this customer. {stops.length > 1 ? "Grey pins: your other stops. " : ""}K: the butchery. The
-        pin is where the order should arrive; your own position is not tracked.
+        The numbers are the ones in your list. {selected ? "Red pin: the order you have open. " : ""}Tap a pin to open
+        that order. K: the butchery. The pin is where the order should arrive; your own position is not tracked.
       </p>
     </div>
   );
