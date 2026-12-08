@@ -160,10 +160,19 @@ Riders cannot enumerate orders or customers — dispatch data stays manager-side
 
 ## CSP and Leaflet
 
-Leaflet is loaded from `unpkg.com` at runtime rather than bundled, because our
-CSP forbids inline `<style>`/`<script>`. `vercel.json` therefore allows
-`https://unpkg.com` in `script-src` and `style-src`, and `img-src` includes
-`blob:`. Pins are CSS-drawn `divIcon`s, so no marker images need whitelisting.
+Leaflet is served from our own site: `public/vendor/leaflet-1.9.4/` holds a
+byte-for-byte copy of the `leaflet` npm package (script, stylesheet, images),
+and `src/lib/leaflet.ts` fetches it on the pages that show a map, so it stays
+out of the shop's first download. `vercel.json` allows scripts from `'self'`
+only; no other host can change what runs on our pages. `img-src` includes
+`blob:`. Pins are CSS-drawn `divIcon`s; the location picker uses Leaflet's
+default marker image from the same folder.
+
+To upgrade Leaflet: bump the package, change `LEAFLET_VERSION` in
+`src/lib/leaflet.ts`, and copy `dist/leaflet.js`, `dist/leaflet.css` and
+`dist/images/*.png` from `node_modules/leaflet` into a new
+`public/vendor/leaflet-<version>/` (delete the old folder).
+`src/lib/leaflet.test.ts` fails while the copy and the package differ.
 
 **No `style="..."` in HTML strings.** `style-src` has no `'unsafe-inline'`, so
 the browser throws away a style attribute that arrives inside an HTML string
@@ -239,9 +248,6 @@ lives in the Vercel project env (all three environments) and in the gitignored
 `.env`, not in the repo. Lock it to the site's origins under **Allowed HTTP
 Origins** in the MapTiler dashboard so nobody else can spend its quota. The
 free plan is metered per tile request.
-
-If you later self-host Leaflet under `/vendor/leaflet/`, drop `unpkg.com` from
-the CSP — that is the tighter configuration and worth doing before production.
 
 ## Tests
 

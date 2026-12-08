@@ -6,7 +6,7 @@ import type { MapStop } from "../lib/riderRuns";
 
 /**
  * The rider's map against a stand-in for Leaflet that records what it was
- * asked to draw. The real library is loaded from a CDN in the browser.
+ * asked to draw. The real library is loaded from /vendor/ on our own site in the browser.
  */
 type Marker = { at: [number, number]; title: string; z: number; tooltip: string; click?: () => void; icon: { html: HTMLElement; iconSize: [number, number] } };
 

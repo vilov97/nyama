@@ -3,17 +3,22 @@ import type * as LeafletNs from "leaflet";
 import { TILES } from "./tiles";
 
 /**
- * Loads Leaflet from a CDN at runtime instead of bundling it.
+ * Loads Leaflet from our own site, on the pages that show a map.
  *
- * Reason: our CSP is strict (`script-src 'self'`, `style-src 'self' + fonts`,
- * no inline styles). Loading the prebuilt CDN assets keeps Leaflet out of the
- * app bundle and lets its CSS and JS load from one host we allow explicitly.
- * Markers are drawn by `pinIcon` and `depotIcon` below; see `styled` for the
- * rule the policy puts on them.
+ * The files in `public/vendor/leaflet-<version>/` are a byte-for-byte copy of
+ * the `leaflet` npm package (`src/lib/leaflet.test.ts` fails if they differ),
+ * so the map code is covered by the lockfile like every other dependency and
+ * no other host can change what runs on our pages. The Content-Security-Policy
+ * therefore allows scripts from `'self'` only.
+ *
+ * It is still fetched at runtime rather than imported, so Leaflet stays out of
+ * the shop's first download. Markers are drawn by `pinIcon` and `depotIcon`
+ * below; see `styled` for the rule the policy puts on them.
  */
-const LEAFLET_VERSION = "1.9.4";
-const CSS_URL = `https://unpkg.com/leaflet@${LEAFLET_VERSION}/dist/leaflet.css`;
-const JS_URL = `https://unpkg.com/leaflet@${LEAFLET_VERSION}/dist/leaflet.js`;
+export const LEAFLET_VERSION = "1.9.4";
+export const LEAFLET_BASE = `/vendor/leaflet-${LEAFLET_VERSION}`;
+const CSS_URL = `${LEAFLET_BASE}/leaflet.css`;
+const JS_URL = `${LEAFLET_BASE}/leaflet.js`;
 
 declare global {
   interface Window {
@@ -33,7 +38,6 @@ export function loadLeaflet(): Promise<typeof LeafletNs> {
       const link = document.createElement("link");
       link.rel = "stylesheet";
       link.href = CSS_URL;
-      link.crossOrigin = "";
       document.head.appendChild(link);
     }
     const existing = document.querySelector<HTMLScriptElement>(`script[src="${JS_URL}"]`);
@@ -48,7 +52,6 @@ export function loadLeaflet(): Promise<typeof LeafletNs> {
     });
     if (!existing) {
       script.src = JS_URL;
-      script.crossOrigin = "";
       script.async = true;
       document.head.appendChild(script);
     }

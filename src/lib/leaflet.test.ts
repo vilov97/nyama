@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import type * as LeafletNs from "leaflet";
-import { depotIcon, pinIcon } from "./leaflet";
+import { LEAFLET_BASE, LEAFLET_VERSION, depotIcon, pinIcon } from "./leaflet";
 
 /**
  * The live site sends a Content-Security-Policy without 'unsafe-inline' in
@@ -66,5 +66,57 @@ describe("map markers under the site's style policy", () => {
     expect(inlineStyle.test("<div style={{ width: 1 }}>")).toBe(false);
     const offenders = files.filter((f) => inlineStyle.test(readFileSync(f, "utf8")));
     expect(offenders).toEqual([]);
+  });
+});
+
+/**
+ * The map library is served from our own site. A copy that drifts from the npm
+ * package is code nobody reviewed and `npm audit` does not see, and a script
+ * host in the policy is somebody else's server deciding what runs on our pages.
+ */
+describe("the map library comes from our own site", () => {
+  const root = process.cwd();
+  const pkg = join(root, "node_modules", "leaflet");
+  const vendored = join(root, "public", LEAFLET_BASE);
+
+  it("serves the same version the lockfile installs", () => {
+    const installed = JSON.parse(readFileSync(join(pkg, "package.json"), "utf8")) as { version: string };
+    expect(LEAFLET_VERSION).toBe(installed.version);
+  });
+
+  it("serves files identical to the npm package", () => {
+    // To refresh after an upgrade: copy dist/leaflet.js, dist/leaflet.css and
+    // dist/images/*.png from node_modules/leaflet into public/vendor/leaflet-<version>/.
+    const files = ["leaflet.js", "leaflet.css", ...readdirSync(join(pkg, "dist", "images")).map((f) => `images/${f}`)];
+    expect(files.length).toBeGreaterThan(4);
+    for (const f of files) {
+      const ours = readFileSync(join(vendored, f));
+      const theirs = readFileSync(join(pkg, "dist", f));
+      expect(ours.equals(theirs), f).toBe(true);
+    }
+  });
+
+  it("allows scripts and styles from no other host than the font stylesheet", () => {
+    const config = JSON.parse(readFileSync(join(root, "vercel.json"), "utf8")) as {
+      headers: { headers: { key: string; value: string }[] }[];
+    };
+    const csp = config.headers.flatMap((h) => h.headers).find((h) => h.key === "Content-Security-Policy")?.value ?? "";
+    const directive = (name: string) =>
+      csp.split(";").map((d) => d.trim().split(/\s+/)).find((d) => d[0] === name)?.slice(1);
+    expect(directive("script-src")).toEqual(["'self'"]);
+    expect(directive("style-src")).toEqual(["'self'", "https://fonts.googleapis.com"]);
+  });
+
+  it("names no script host in the source", () => {
+    const hits: string[] = [];
+    const walk = (dir: string) => {
+      for (const name of readdirSync(dir)) {
+        const full = join(dir, name);
+        if (statSync(full).isDirectory()) walk(full);
+        else if (/\.(ts|tsx|html|css)$/.test(name) && !name.includes(".test.") && /unpkg\.com|cdnjs|jsdelivr/.test(readFileSync(full, "utf8"))) hits.push(full);
+      }
+    };
+    walk(join(root, "src"));
+    expect(hits).toEqual([]);
   });
 });
