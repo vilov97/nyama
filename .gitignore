@@ -41,3 +41,6 @@ supabase/.temp/
 
 # Local scratch (image sources, tool caches)
 .cache/
+
+# Security reviews and probes: open findings must not reach the public repository.
+private/
